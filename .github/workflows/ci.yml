@@ -151,3 +151,134 @@ jobs:
           python -c "import json; spec=json.load(open('openapi.json')); assert 'openapi' in spec and 'paths' in spec"
 
           echo "Deployment OpenAPI smoke test passed."
+
+      - name: Verify deployed read-after-write behavior
+        run: |
+          set -euo pipefail
+
+          BASE_URL="${DEPLOYMENT_BASE_URL%/}"
+
+          TABLE_NAME="DeploymentSmoke${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}"
+          PARTITION_KEY="deployment-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          cleanup() {
+            curl --silent --show-error \
+              --request DELETE \
+              "$BASE_URL/v1/tables/$TABLE_NAME/records/$PARTITION_KEY" \
+              --output /dev/null || true
+          }
+
+          trap cleanup EXIT
+
+          echo "Registering temporary smoke-test table..."
+
+          cat > table.json <<EOF
+          {
+            "name": "$TABLE_NAME",
+            "primaryKey": "partitionKey"
+          }
+          EOF
+
+          table_status=$(curl --silent --show-error \
+            --request POST \
+            "$BASE_URL/v1/tables" \
+            --header "Content-Type: application/json" \
+            --data @table.json \
+            --output table-response.json \
+            --write-out "%{http_code}")
+
+          if [ "$table_status" != "201" ]; then
+            echo "::error::Table registration failed with HTTP $table_status."
+            cat table-response.json
+            exit 1
+          fi
+
+          echo "Creating a test record..."
+
+          cat > record.json <<EOF
+          {
+            "value": {
+              "message": "deployment read-after-write smoke test",
+              "runId": "$GITHUB_RUN_ID",
+              "attempt": "$GITHUB_RUN_ATTEMPT"
+            }
+          }
+          EOF
+
+          create_status=$(curl --silent --show-error \
+            --request POST \
+            "$BASE_URL/v1/tables/$TABLE_NAME/records/$PARTITION_KEY" \
+            --header "Content-Type: application/json" \
+            --data @record.json \
+            --output created-record.json \
+            --write-out "%{http_code}")
+
+          if [ "$create_status" != "201" ]; then
+            echo "::error::Record creation failed with HTTP $create_status."
+            cat created-record.json
+            exit 1
+          fi
+
+          echo "Reading the record immediately after creation..."
+
+          read_status=$(curl --silent --show-error \
+            "$BASE_URL/v1/tables/$TABLE_NAME/records/$PARTITION_KEY" \
+            --output read-record.json \
+            --write-out "%{http_code}")
+
+          if [ "$read_status" != "200" ]; then
+            echo "::error::Record read failed with HTTP $read_status."
+            cat read-record.json
+            exit 1
+          fi
+
+          python - <<'PY'
+          import json
+          import os
+
+          with open("created-record.json", encoding="utf-8") as file:
+              created = json.load(file)
+
+          with open("read-record.json", encoding="utf-8") as file:
+              read = json.load(file)
+
+          assert created == read, (
+              "Read-after-write failed: the returned record differs "
+              "from the created record."
+          )
+
+          assert created["tableName"] == (
+              f"DeploymentSmoke{os.environ['GITHUB_RUN_ID']}"
+              f"{os.environ['GITHUB_RUN_ATTEMPT']}"
+          )
+
+          assert created["partitionKey"] == (
+              f"deployment-smoke-{os.environ['GITHUB_RUN_ID']}-"
+              f"{os.environ['GITHUB_RUN_ATTEMPT']}"
+          )
+
+          assert created["value"] == {
+              "message": "deployment read-after-write smoke test",
+              "runId": os.environ["GITHUB_RUN_ID"],
+              "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+          }
+
+          print("Read-after-write verification passed.")
+          PY
+
+          echo "Cleaning up the temporary test record..."
+
+          delete_status=$(curl --silent --show-error \
+            --request DELETE \
+            "$BASE_URL/v1/tables/$TABLE_NAME/records/$PARTITION_KEY" \
+            --output /dev/null \
+            --write-out "%{http_code}")
+
+          if [ "$delete_status" != "204" ]; then
+            echo "::error::Test record cleanup failed with HTTP $delete_status."
+            exit 1
+          fi
+
+          trap - EXIT
+
+          echo "Deployment read-after-write smoke test passed."
