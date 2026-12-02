@@ -34,8 +34,8 @@
 
 - [x] 5.1 Create CI stages for format, tests, OpenAPI validation, and Docker build; verify pull requests receive automated results.
 - [x] 5.2 Add Terraform formatting and validation plus plan artifacts; verify generated plans contain no sensitive state or credentials.
-- [ ] 5.3 Add protected deployment stages and secret handling; verify deployment requires approval and no secret exists in repository files.
-- [ ] 5.4 Add deployment verification; verify health and smoke tests are required before the pipeline reports success.
+- [x] 5.3 Add protected deployment stages and secret handling; verify deployment requires approval and no secret exists in repository files.
+- [x] 5.4 Add deployment verification; verify health and smoke tests are required before the pipeline reports success.
 
 ## 6. YCSB Benchmark
 
@@ -46,10 +46,10 @@
 
 ## 7. Architecture and Traceability
 
-- [ ] 7.1 Complete architecture documentation and diagrams; verify component placement and traffic directions match specifications.
-- [ ] 7.2 Complete requirement traceability; verify every assignment item maps to a spec and verification method.
-- [ ] 7.3 Review M2 for conflicts with M3-M5; verify no spec claims replication, rebalancing, consensus, or other later-milestone behavior.
-- [ ] 7.4 Run final OpenSpec validation; verify `openspec validate milestone-2-distributed-kv-store --strict` passes or report the exact unresolved warning.
+- [x] 7.1 Complete architecture documentation and diagrams; verify component placement and traffic directions match specifications.
+- [x] 7.2 Complete requirement traceability; verify every assignment item maps to a spec and verification method.
+- [x] 7.3 Review M2 for conflicts with M3-M5; verify no spec claims replication, rebalancing, consensus, or other later-milestone behavior.
+- [x] 7.4 Run final OpenSpec validation; verify `openspec validate milestone-2-distributed-kv-store --strict` passes or report the exact unresolved warning.
 
 ## Workflow follow-up
 
