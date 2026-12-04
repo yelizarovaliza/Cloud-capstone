@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
     database_path = Path(
         os.getenv(
             "SHARD_DB_PATH",
-            f"data/{shard_id}.sqlite3",
+            f"data/{shard_id}-{replica_id}.sqlite3",
         )
     )
 

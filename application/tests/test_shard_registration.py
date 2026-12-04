@@ -120,6 +120,40 @@ def test_shard_registers_during_startup(monkeypatch):
     ]
 
 
+def test_default_database_path_includes_replica_id(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SHARD_ID", "shard-1")
+    monkeypatch.setenv("SHARD_REPLICA_ID", "replica-2")
+    monkeypatch.setenv("SHARD_ROLE", "leader")
+    monkeypatch.setenv("SHARD_BASE_URL", "http://127.0.0.1:8002")
+    monkeypatch.setenv("COORDINATOR_URL", "http://127.0.0.1:8000")
+    monkeypatch.delenv("SHARD_DB_PATH", raising=False)
+
+    async def fake_register(
+        coordinator_url: str,
+        shard_id: str,
+        replica_id: str,
+        role: str,
+        base_url: str,
+    ) -> dict:
+        return {
+            "shardId": shard_id,
+            "registered": True,
+            "virtualNodeCount": 128,
+        }
+
+    monkeypatch.setattr(
+        "app.shard.main.register_with_coordinator",
+        fake_register,
+    )
+
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert app.state.record_store.database_path.resolve() == (
+            tmp_path / "data" / "shard-1-replica-2.sqlite3"
+        )
+
+
 def test_follower_starts_and_stops_background_synchronization(
     tmp_path,
     monkeypatch,
@@ -166,6 +200,9 @@ def test_follower_starts_and_stops_background_synchronization(
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
         assert app.state.role == "follower"
+        assert app.state.record_store.database_path == (
+            tmp_path / "follower.sqlite3"
+        )
         assert started.wait(timeout=1)
 
     assert stopped.wait(timeout=1)

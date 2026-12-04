@@ -44,12 +44,12 @@
 
 ## 6. Follower Synchronization and Recovery
 
-- [ ] 6.1 Implement follower pull-based synchronization over HTTP.
-- [ ] 6.2 Retrieve events in ascending offset order.
-- [ ] 6.3 Apply events idempotently.
-- [ ] 6.4 Persist the applied offset with the corresponding record update.
-- [ ] 6.5 Resume synchronization from the last applied offset after restart.
-- [ ] 6.6 Handle temporary Leader unavailability and retry synchronization.
+- [x] 6.1 Implement follower pull-based synchronization over HTTP.
+- [x] 6.2 Retrieve events in ascending offset order.
+- [x] 6.3 Apply events idempotently.
+- [x] 6.4 Persist the applied offset with the corresponding record update.
+- [x] 6.5 Resume synchronization from the last applied offset after restart.
+- [x] 6.6 Handle temporary Leader unavailability and retry synchronization.
 
 ## 7. Quorum Reads
 
