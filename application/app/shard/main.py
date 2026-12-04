@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from app.shard.registration import register_with_coordinator
 from app.shard.routes.records import router as records_router
+from app.shard.routes.replication import router as replication_router
 from app.storage.sqlite_record_store import SQLiteRecordStore
 
 
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI):
     record_store.initialize()
 
     app.state.record_store = record_store
+    app.state.role = role
 
     registration_result = await register_with_coordinator(
         coordinator_url=coordinator_url,
@@ -63,6 +65,7 @@ app = FastAPI(
 )
 
 app.include_router(records_router)
+app.include_router(replication_router)
 
 
 @app.get("/health", tags=["Health"])

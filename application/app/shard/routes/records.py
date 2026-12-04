@@ -6,7 +6,6 @@ from app.schemas.record_response import ExistsResult, Record
 from app.schemas.table import TABLE_NAME_PATTERN
 from app.services.record_errors import RecordAlreadyExistsError
 
-
 router = APIRouter(
     prefix="/v1/internal/tables",
     tags=["Internal Records"],
@@ -20,6 +19,7 @@ router = APIRouter(
     response_model_by_alias=True,
     responses={
         400: {"description": "Invalid request"},
+        403: {"description": "Writes are accepted only by the Leader"},
         409: {"description": "Record already exists"},
     },
 )
@@ -38,6 +38,13 @@ def create_record(
         max_length=1024,
     ),
 ):
+    if request.app.state.role != "leader":
+        return problem_response(
+            status.HTTP_403_FORBIDDEN,
+            "Follower is read-only",
+            "Record writes must be sent to the Leader.",
+        )
+
     store = request.app.state.record_store
 
     try:
@@ -128,6 +135,7 @@ def exists_record(
     response_class=Response,
     responses={
         400: {"description": "Invalid request"},
+        403: {"description": "Writes are accepted only by the Leader"},
         404: {"description": "Record not found"},
     },
 )
@@ -145,6 +153,13 @@ def delete_record(
         max_length=1024,
     ),
 ):
+    if request.app.state.role != "leader":
+        return problem_response(
+            status.HTTP_403_FORBIDDEN,
+            "Follower is read-only",
+            "Record writes must be sent to the Leader.",
+        )
+
     store = request.app.state.record_store
 
     deleted = store.delete(tableName, partitionKey)

@@ -169,6 +169,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Record'
+        '403':
+          $ref: '#/components/responses/Problem'
         '409':
           $ref: '#/components/responses/Problem'
         '404':
@@ -195,9 +197,35 @@ paths:
       responses:
         '204':
           description: Record deleted
+        '403':
+          $ref: '#/components/responses/Problem'
         '404':
           $ref: '#/components/responses/Problem'
         '503':
+          $ref: '#/components/responses/Problem'
+
+  /v1/internal/replication/events:
+    get:
+      operationId: getReplicationEvents
+      summary: Retrieve ordered events from a Leader
+      parameters:
+        - name: afterOffset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Replication events in ascending offset order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReplicationEvent'
+        '403':
           $ref: '#/components/responses/Problem'
 
   /v1/internal/tables/{tableName}/records/{partitionKey}/exists:
@@ -281,6 +309,44 @@ components:
         value:
           type: object
           additionalProperties: true
+    ReplicationEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - shardId
+        - eventId
+        - offset
+        - tableName
+        - partitionKey
+        - operation
+        - version
+        - value
+      properties:
+        shardId:
+          type: string
+        eventId:
+          type: string
+          format: uuid
+        offset:
+          type: integer
+          minimum: 1
+        tableName:
+          type: string
+        partitionKey:
+          type: string
+        operation:
+          type: string
+          enum:
+            - CREATE
+            - DELETE
+        version:
+          type: integer
+          minimum: 1
+        value:
+          anyOf:
+            - type: object
+              additionalProperties: true
+            - type: 'null'
     ExistsResult:
       type: object
       additionalProperties: false

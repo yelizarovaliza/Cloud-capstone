@@ -36,11 +36,11 @@
 
 ## 5. Leader-Based Write Replication
 
-- [ ] 5.1 Route client writes to the Leader.
-- [ ] 5.2 Commit record changes and log events in one transaction.
-- [ ] 5.3 Acknowledge writes after the Leader's durable commit (W=1).
-- [ ] 5.4 Implement internal endpoints for retrieving replication events.
-- [ ] 5.5 Ensure Followers do not accept client writes.
+- [x] 5.1 Route client writes to the Leader.
+- [x] 5.2 Commit record changes and log events in one transaction.
+- [x] 5.3 Acknowledge writes after the Leader's durable commit (W=1).
+- [x] 5.4 Implement internal endpoints for retrieving replication events.
+- [x] 5.5 Ensure Followers do not accept client writes.
 
 ## 6. Follower Synchronization and Recovery
 

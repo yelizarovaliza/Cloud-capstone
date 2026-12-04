@@ -5,10 +5,10 @@ from app.shard.main import app
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def client(tmp_path, monkeypatch, request):
     monkeypatch.setenv("SHARD_ID", "shard-1")
     monkeypatch.setenv("SHARD_REPLICA_ID", "replica-1")
-    monkeypatch.setenv("SHARD_ROLE", "leader")
+    monkeypatch.setenv("SHARD_ROLE", getattr(request, "param", "leader"))
     monkeypatch.setenv(
         "SHARD_BASE_URL",
         "http://127.0.0.1:8001",
@@ -80,6 +80,9 @@ def test_internal_crud_flow(client):
     response = client.delete(url)
 
     assert response.status_code == 204
+    events = app.state.record_store.get_events("shard-1")
+    assert [event.operation for event in events] == ["CREATE", "DELETE"]
+    assert [event.offset for event in events] == [1, 2]
 
     # EXISTS after DELETE
     response = client.get(f"{url}/exists")
@@ -109,6 +112,79 @@ def test_create_duplicate_returns_409(client):
 
     assert response.status_code == 200
     assert response.json()["value"] == {"name": "Alice"}
+
+
+def test_create_response_follows_durable_record_and_event_commit(client):
+    response = client.post(
+        "/v1/internal/tables/Users/records/user-1",
+        json={"value": {"name": "Alice"}},
+    )
+
+    assert response.status_code == 201
+    store = app.state.record_store
+    assert store.read("Users", "user-1") is not None
+    events = store.get_events("shard-1")
+    assert len(events) == 1
+    assert events[0].operation == "CREATE"
+    assert events[0].offset == 1
+
+
+def test_leader_serves_events_after_requested_offset(client):
+    for partition_key in ("user-1", "user-2", "user-3"):
+        response = client.post(
+            f"/v1/internal/tables/Users/records/{partition_key}",
+            json={"value": {"name": partition_key}},
+        )
+        assert response.status_code == 201
+
+    response = client.get(
+        "/v1/internal/replication/events",
+        params={"afterOffset": 1},
+    )
+
+    assert response.status_code == 200
+    assert [event["offset"] for event in response.json()] == [2, 3]
+    assert [event["operation"] for event in response.json()] == [
+        "CREATE",
+        "CREATE",
+    ]
+
+
+@pytest.mark.parametrize("client", ["follower"], indirect=True)
+def test_follower_rejects_record_writes_and_deletes(client):
+    url = "/v1/internal/tables/Users/records/user-1"
+
+    create_response = client.post(url, json={"value": {"name": "Alice"}})
+    delete_response = client.delete(url)
+
+    assert create_response.status_code == 403
+    assert delete_response.status_code == 403
+    assert create_response.headers["content-type"].startswith(
+        "application/problem+json"
+    )
+    assert app.state.record_store.read("Users", "user-1") is None
+    assert app.state.record_store.get_events("shard-1") == []
+
+
+@pytest.mark.parametrize("client", ["follower"], indirect=True)
+def test_follower_does_not_serve_replication_events(client):
+    response = client.get("/v1/internal/replication/events")
+
+    assert response.status_code == 403
+
+
+def test_replication_endpoint_is_in_runtime_openapi(client):
+    schema = client.get("/openapi.json").json()
+
+    operation = schema["paths"]["/v1/internal/replication/events"]["get"]
+
+    assert "200" in operation["responses"]
+    assert "403" in operation["responses"]
+    assert any(
+        parameter["name"] == "afterOffset"
+        and parameter["in"] == "query"
+        for parameter in operation["parameters"]
+    )
 
 
 def test_read_and_delete_missing_record_return_404(client):

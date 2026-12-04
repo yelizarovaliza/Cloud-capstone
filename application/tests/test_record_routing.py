@@ -208,6 +208,34 @@ def test_follower_replicas_do_not_change_hash_ring_membership(
     assert router.ring.ring_size == 2 * 128
 
 
+def test_record_writes_are_routed_to_group_leader(routing_setup):
+    registry, _, client, backend = routing_setup
+
+    registry.register(
+        ShardRegistration(
+            shardId="shard-1",
+            replicaId="replica-1-follower",
+            role="follower",
+            baseUrl="http://127.0.0.1:8011",
+        )
+    )
+    registry.register(
+        ShardRegistration(
+            shardId="shard-1",
+            replicaId="replica-1-follower-2",
+            role="follower",
+            baseUrl="http://127.0.0.1:8012",
+        )
+    )
+
+    leader_url = str(registry.get("shard-1").base_url).rstrip("/")
+    backend.create("Users", "user-123", {"name": "Alice"})
+    backend.delete("Users", "user-123")
+
+    assert [call[0] for call in client.calls] == ["create", "delete"]
+    assert all(call[1] == leader_url for call in client.calls)
+
+
 def test_empty_registry_has_no_responsible_shard():
     from app.services.record_errors import ShardUnavailableError
 

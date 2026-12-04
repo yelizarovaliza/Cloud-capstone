@@ -208,17 +208,22 @@ class SQLiteRecordStore:
                     ),
                 )
 
-    def get_events(self, shard_id: str) -> list[ReplicationEvent]:
-        """Return replication events for a shard in offset order."""
+    def get_events(
+        self,
+        shard_id: str,
+        after_offset: int = 0,
+    ) -> list[ReplicationEvent]:
+        """Return events after an offset in ascending order."""
         with closing(self._connect()) as connection:
             rows = connection.execute(
                 """
                 SELECT event_json
                 FROM replication_log
                 WHERE shard_id = ?
+                AND offset > ?
                 ORDER BY offset ASC
                 """,
-                (shard_id,),
+                (shard_id, after_offset),
             ).fetchall()
 
         return [
