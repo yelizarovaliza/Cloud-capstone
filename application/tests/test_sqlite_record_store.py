@@ -255,3 +255,18 @@ def test_offset_continues_after_existing_log_event(store):
     store.append_event(event)
 
     assert store.get_next_offset("shard-1") == 6
+
+def test_record_version_increases_after_delete_and_recreate(store):
+    store.create("Users", "user-1", {"name": "Alice"})
+    store.delete("Users", "user-1")
+    store.create("Users", "user-1", {"name": "Bob"})
+
+    events = store.get_events("shard-1")
+
+    assert [event.operation for event in events] == [
+        "CREATE",
+        "DELETE",
+        "CREATE",
+    ]
+    assert [event.version for event in events] == [1, 2, 3]
+    assert [event.offset for event in events] == [1, 2, 3]

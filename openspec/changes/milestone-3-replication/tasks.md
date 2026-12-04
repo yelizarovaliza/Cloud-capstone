@@ -27,12 +27,12 @@
 
 ## 4. Replication Log
 
-- [ ] 4.1 Define replication event schemas.
-- [ ] 4.2 Implement an append-only SQLite replication log.
-- [ ] 4.3 Assign monotonically increasing offsets per logical shard.
-- [ ] 4.4 Persist record changes and corresponding log events atomically.
-- [ ] 4.5 Support versioned CREATE and DELETE events.
-- [ ] 4.6 Represent deletions using tombstones.
+- [x] 4.1 Define replication event schemas.
+- [x] 4.2 Implement an append-only SQLite replication log.
+- [x] 4.3 Assign monotonically increasing offsets per logical shard.
+- [x] 4.4 Persist record changes and corresponding log events atomically.
+- [x] 4.5 Support versioned CREATE and DELETE events.
+- [x] 4.6 Represent deletions using tombstones.
 
 ## 5. Leader-Based Write Replication
 
