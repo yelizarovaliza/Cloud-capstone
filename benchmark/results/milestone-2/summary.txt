@@ -1,0 +1,29 @@
+M2 Benchmark
+Date: 2026-12-04
+Workload: workloadD.properties
+YCSB: 0.17.0
+Threads: 1
+Initial records: 100
+
+LOAD:
+Operations: 100 INSERT
+Failed: 0
+Runtime: 30.758 sec
+Throughput: 3.251 ops/sec
+Average latency: 304968.32 us
+P95: 453631 us
+P99: 485631 us
+
+RUN:
+Operations: 100
+READ: 94
+INSERT: 6
+Failed: 0
+Runtime: 38.076 sec
+Throughput: 2.626 ops/sec
+READ average: 379406.98 us
+READ P95: 456447 us
+READ P99: 462335 us
+INSERT average: 363861.33 us
+INSERT P95: 436223 us
+INSERT P99: 436223 us
