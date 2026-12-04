@@ -23,6 +23,8 @@ async def lifespan(app: FastAPI):
     """Initialize local storage and register the Shard."""
 
     shard_id = required_env("SHARD_ID")
+    replica_id = required_env("SHARD_REPLICA_ID")
+    role = required_env("SHARD_ROLE")
     base_url = required_env("SHARD_BASE_URL")
     coordinator_url = required_env("COORDINATOR_URL")
 
@@ -41,6 +43,8 @@ async def lifespan(app: FastAPI):
     registration_result = await register_with_coordinator(
         coordinator_url=coordinator_url,
         shard_id=shard_id,
+        replica_id=replica_id,
+        role=role,
         base_url=base_url,
     )
 

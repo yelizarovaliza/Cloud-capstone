@@ -18,6 +18,8 @@ def make_registration(
 ) -> ShardRegistration:
     return ShardRegistration(
         shardId=shard_id,
+        replicaId=f"{shard_id}-replica-1",
+        role="leader",
         baseUrl=base_url,
     )
 

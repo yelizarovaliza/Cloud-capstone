@@ -20,6 +20,8 @@ def test_registration_sends_correct_request():
 
         assert payload == {
             "shardId": "shard-1",
+            "replicaId": "replica-1",
+            "role": "leader",
             "baseUrl": "http://shard-1:8001",
         }
 
@@ -38,6 +40,8 @@ def test_registration_sends_correct_request():
         register_with_coordinator(
             coordinator_url="http://coordinator:8000",
             shard_id="shard-1",
+            replica_id="replica-1",
+            role="leader",
             base_url="http://shard-1:8001",
             transport=transport,
         )
@@ -58,6 +62,8 @@ def test_registration_fails_when_coordinator_returns_error():
             register_with_coordinator(
                 coordinator_url="http://coordinator:8000",
                 shard_id="shard-1",
+                replica_id="replica-1",
+                role="leader",
                 base_url="http://shard-1:8001",
                 transport=transport,
             )
@@ -66,6 +72,8 @@ def test_registration_fails_when_coordinator_returns_error():
 
 def test_shard_registers_during_startup(monkeypatch):
     monkeypatch.setenv("SHARD_ID", "shard-1")
+    monkeypatch.setenv("SHARD_REPLICA_ID", "replica-1")
+    monkeypatch.setenv("SHARD_ROLE", "leader")
     monkeypatch.setenv(
         "SHARD_BASE_URL",
         "http://127.0.0.1:8001",
@@ -80,9 +88,11 @@ def test_shard_registers_during_startup(monkeypatch):
     async def fake_register(
         coordinator_url: str,
         shard_id: str,
+        replica_id: str,
+        role: str,
         base_url: str,
     ) -> dict:
-        calls.append((coordinator_url, shard_id, base_url))
+        calls.append((coordinator_url, shard_id, replica_id, role, base_url))
         return {
             "shardId": shard_id,
             "registered": True,
@@ -102,6 +112,8 @@ def test_shard_registers_during_startup(monkeypatch):
         (
             "http://127.0.0.1:8000",
             "shard-1",
+            "replica-1",
+            "leader",
             "http://127.0.0.1:8001",
         )
     ]
@@ -111,6 +123,8 @@ def test_shard_startup_fails_without_required_configuration(
     monkeypatch,
 ):
     monkeypatch.delenv("SHARD_ID", raising=False)
+    monkeypatch.delenv("SHARD_REPLICA_ID", raising=False)
+    monkeypatch.delenv("SHARD_ROLE", raising=False)
     monkeypatch.delenv("SHARD_BASE_URL", raising=False)
     monkeypatch.delenv("COORDINATOR_URL", raising=False)
 

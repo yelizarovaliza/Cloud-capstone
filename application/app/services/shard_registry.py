@@ -30,6 +30,8 @@ class ShardRegistry:
 
         normalized = ShardRegistration(
             shardId=shard_id,
+            replicaId=registration.replica_id,
+            role=registration.role,
             baseUrl=base_url,
         )
 

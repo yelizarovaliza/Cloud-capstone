@@ -1,8 +1,11 @@
+
+from typing import Literal
+
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
 
 class ShardRegistration(BaseModel):
-    """Information a Shard sends to the Coordinator."""
+    """Information a physical replica sends to the Coordinator."""
 
     model_config = ConfigDict(
         extra="forbid",
@@ -14,11 +17,17 @@ class ShardRegistration(BaseModel):
         min_length=1,
         max_length=128,
     )
+    replica_id: str = Field(
+        alias="replicaId",
+        min_length=1,
+        max_length=128,
+    )
+    role: Literal["leader", "follower"]
     base_url: AnyHttpUrl = Field(alias="baseUrl")
 
 
 class ShardRegistrationResult(BaseModel):
-    """Coordinator response after registering a Shard."""
+    """Coordinator response after registering a replica."""
 
     model_config = ConfigDict(
         extra="forbid",
