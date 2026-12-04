@@ -172,6 +172,21 @@ def test_invalid_registration_returns_400(client):
     assert response.headers["content-type"].startswith("application/problem+json")
 
 
+def test_registration_rejects_unknown_replica_role(client):
+    response = client.post(
+        "/v1/internal/shards/register",
+        json={
+            "shardId": "shard-1",
+            "replicaId": "replica-1",
+            "role": "candidate",
+            "baseUrl": "http://127.0.0.1:8001",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
+
+
 def test_registration_endpoint_is_in_runtime_openapi(client):
     schema = client.get("/openapi.json").json()
 

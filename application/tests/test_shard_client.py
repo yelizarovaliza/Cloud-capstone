@@ -122,3 +122,21 @@ def test_connection_error_raises_shard_unavailable():
             "Users",
             "user-1",
         )
+
+
+def test_invalid_versioned_response_raises_shard_unavailable():
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            json={"tableName": "Users"},
+            request=request,
+        )
+    )
+    client = ShardHttpClient(transport=transport)
+
+    with pytest.raises(ShardUnavailableError):
+        client.read_versioned(
+            "http://127.0.0.1:8001",
+            "Users",
+            "user-1",
+        )

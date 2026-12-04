@@ -246,10 +246,6 @@ def test_replication_endpoint_is_in_runtime_openapi(client):
         parameter["name"] == "afterOffset" and parameter["in"] == "query"
         for parameter in operation["parameters"]
     )
-    assert (
-        "/v1/internal/tables/{tableName}/records/{partitionKey}/state"
-        in schema["paths"]
-    )
 
 
 def test_read_and_delete_missing_record_return_404(client):

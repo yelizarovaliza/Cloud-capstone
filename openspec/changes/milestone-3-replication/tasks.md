@@ -61,13 +61,13 @@
 
 ## 8. Automated Testing
 
-- [ ] 8.1 Test replica registration and validation.
-- [ ] 8.2 Test Leader and Follower role enforcement.
-- [ ] 8.3 Test log ordering and offset assignment.
-- [ ] 8.4 Test atomic record and log persistence.
-- [ ] 8.5 Test follower synchronization.
-- [ ] 8.6 Test duplicate event delivery.
-- [ ] 8.7 Test follower restart and offset recovery.
+- [x] 8.1 Test replica registration and validation.
+- [x] 8.2 Test Leader and Follower role enforcement.
+- [x] 8.3 Test log ordering and offset assignment.
+- [x] 8.4 Test atomic record and log persistence.
+- [x] 8.5 Test follower synchronization.
+- [x] 8.6 Test duplicate event delivery.
+- [x] 8.7 Test follower restart and offset recovery.
 - [x] 8.8 Test quorum version selection.
 - [x] 8.9 Test tombstone propagation.
 - [x] 8.10 Test Leader and Follower failures.
