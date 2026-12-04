@@ -200,9 +200,7 @@ def test_follower_starts_and_stops_background_synchronization(
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
         assert app.state.role == "follower"
-        assert app.state.record_store.database_path == (
-            tmp_path / "follower.sqlite3"
-        )
+        assert app.state.record_store.database_path == (tmp_path / "follower.sqlite3")
         assert started.wait(timeout=1)
 
     assert stopped.wait(timeout=1)
