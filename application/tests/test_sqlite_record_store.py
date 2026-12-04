@@ -1,5 +1,9 @@
 import pytest
+import sqlite3
+from uuid import uuid4
+from contextlib import closing
 
+from app.schemas.replication_event import ReplicationEvent
 from app.schemas.record_response import Record
 from app.services.record_errors import RecordAlreadyExistsError
 from app.storage.sqlite_record_store import SQLiteRecordStore
@@ -78,3 +82,91 @@ def test_data_survives_database_reopen(tmp_path):
 
     assert record is not None
     assert record.value == {"name": "Alice"}
+
+def make_event(
+    shard_id: str,
+    offset: int,
+) -> ReplicationEvent:
+    return ReplicationEvent(
+        shardId=shard_id,
+        eventId=uuid4(),
+        offset=offset,
+        tableName="Users",
+        partitionKey=f"user-{offset}",
+        operation="CREATE",
+        version=1,
+        value={"name": f"User {offset}"},
+    )
+
+
+def test_append_and_read_replication_events(store):
+    first_event = make_event("shard-1", 1)
+    second_event = make_event("shard-1", 2)
+
+    store.append_event(first_event)
+    store.append_event(second_event)
+
+    assert store.get_events("shard-1") == [
+        first_event,
+        second_event,
+    ]
+
+
+def test_replication_events_are_isolated_by_shard(store):
+    event_one = make_event("shard-1", 1)
+    event_two = make_event("shard-2", 1)
+
+    store.append_event(event_one)
+    store.append_event(event_two)
+
+    assert store.get_events("shard-1") == [event_one]
+    assert store.get_events("shard-2") == [event_two]
+
+
+def test_replication_log_survives_database_reopen(tmp_path):
+    database_path = tmp_path / "persistent.sqlite3"
+
+    first_store = SQLiteRecordStore(database_path)
+    first_store.initialize()
+
+    event = make_event("shard-1", 1)
+    first_store.append_event(event)
+
+    second_store = SQLiteRecordStore(database_path)
+    second_store.initialize()
+
+    assert second_store.get_events("shard-1") == [event]
+
+
+def test_replication_log_rejects_duplicate_offset(store):
+    store.append_event(make_event("shard-1", 1))
+
+    with pytest.raises(sqlite3.IntegrityError):
+        store.append_event(make_event("shard-1", 1))
+
+
+def test_replication_log_prevents_update_and_delete(store):
+    event = make_event("shard-1", 1)
+    store.append_event(event)
+
+    with closing(store._connect()) as connection:
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                """
+                UPDATE replication_log
+                SET event_json = '{}'
+                WHERE shard_id = ? AND offset = ?
+                """,
+                ("shard-1", 1),
+            )
+
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                """
+                DELETE FROM replication_log
+                WHERE shard_id = ? AND offset = ?
+                """,
+                ("shard-1", 1),
+            )
+
+    assert store.get_events("shard-1") == [event]

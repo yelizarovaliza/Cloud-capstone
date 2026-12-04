@@ -1,9 +1,11 @@
+
 import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 from app.schemas.record_response import Record
+from app.schemas.replication_event import ReplicationEvent
 from app.services.record_errors import RecordAlreadyExistsError
 
 
@@ -14,7 +16,7 @@ class SQLiteRecordStore:
         self.database_path = Path(database_path)
 
     def initialize(self) -> None:
-        """Create the database and records table if they do not exist."""
+        """Create the database tables and replication log protections."""
         self.database_path.parent.mkdir(
             parents=True,
             exist_ok=True,
@@ -31,6 +33,47 @@ class SQLiteRecordStore:
                 )
                 """
             )
+
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS replication_log (
+                    shard_id TEXT NOT NULL,
+                    event_id TEXT NOT NULL UNIQUE,
+                    offset INTEGER NOT NULL,
+                    event_json TEXT NOT NULL,
+                    PRIMARY KEY (shard_id, offset)
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS replication_offsets (
+                    shard_id TEXT PRIMARY KEY,
+                    last_offset INTEGER NOT NULL CHECK (last_offset >= 0)
+                )
+                """
+            )
+
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS prevent_replication_log_update
+                BEFORE UPDATE ON replication_log
+                BEGIN
+                    SELECT RAISE(ABORT, 'Replication log is append-only.');
+                END
+                """
+            )
+
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS prevent_replication_log_delete
+                BEFORE DELETE ON replication_log
+                BEGIN
+                    SELECT RAISE(ABORT, 'Replication log is append-only.');
+                END
+                """
+            )
+
             connection.commit()
 
     def _connect(self) -> sqlite3.Connection:
@@ -40,6 +83,46 @@ class SQLiteRecordStore:
         )
         connection.execute("PRAGMA busy_timeout = 5000")
         return connection
+
+    def append_event(self, event: ReplicationEvent) -> None:
+        """Append one replication event without modifying existing entries."""
+        with closing(self._connect()) as connection:
+            with connection:
+                connection.execute(
+                    """
+                    INSERT INTO replication_log (
+                        shard_id,
+                        event_id,
+                        offset,
+                        event_json
+                    )
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        event.shard_id,
+                        str(event.event_id),
+                        event.offset,
+                        event.model_dump_json(by_alias=True),
+                    ),
+                )
+
+    def get_events(self, shard_id: str) -> list[ReplicationEvent]:
+        """Return replication events for a shard in offset order."""
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT event_json
+                FROM replication_log
+                WHERE shard_id = ?
+                ORDER BY offset ASC
+                """,
+                (shard_id,),
+            ).fetchall()
+
+        return [
+            ReplicationEvent.model_validate_json(row[0])
+            for row in rows
+        ]
 
     def create(
         self,
@@ -137,3 +220,46 @@ class SQLiteRecordStore:
                 )
 
         return cursor.rowcount > 0
+
+    def get_next_offset(self, shard_id: str) -> int:
+        """Atomically allocate the next offset for a logical shard."""
+
+        with closing(self._connect()) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+
+            counter_row = connection.execute(
+                """
+                SELECT last_offset
+                FROM replication_offsets
+                WHERE shard_id = ?
+                """,
+                (shard_id,),
+            ).fetchone()
+
+            log_row = connection.execute(
+                """
+                SELECT MAX(offset)
+                FROM replication_log
+                WHERE shard_id = ?
+                """,
+                (shard_id,),
+            ).fetchone()
+
+            last_counter = counter_row[0] if counter_row else 0
+            last_event = log_row[0] if log_row and log_row[0] is not None else 0
+
+            next_offset = max(last_counter, last_event) + 1
+
+            connection.execute(
+                """
+                INSERT INTO replication_offsets (shard_id, last_offset)
+                VALUES (?, ?)
+                ON CONFLICT(shard_id)
+                DO UPDATE SET last_offset = excluded.last_offset
+                """,
+                (shard_id, next_offset),
+            )
+
+            connection.commit()
+
+        return next_offset
