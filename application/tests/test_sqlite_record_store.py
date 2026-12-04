@@ -1,12 +1,16 @@
-import pytest
 import sqlite3
-from uuid import uuid4
 from contextlib import closing
+from uuid import uuid4
 
-from app.schemas.replication_event import ReplicationEvent
+import pytest
+
 from app.schemas.record_response import Record
+from app.schemas.replication_event import ReplicationEvent
 from app.services.record_errors import RecordAlreadyExistsError
-from app.storage.sqlite_record_store import SQLiteRecordStore
+from app.storage.sqlite_record_store import (
+    ReplicationSequenceError,
+    SQLiteRecordStore,
+)
 
 
 @pytest.fixture
@@ -255,6 +259,64 @@ def test_offset_continues_after_existing_log_event(store):
     store.append_event(event)
 
     assert store.get_next_offset("shard-1") == 6
+
+
+def test_apply_event_updates_record_and_checkpoint_atomically(store):
+    event = make_event("shard-1", 1)
+
+    assert store.apply_replication_event(event) is True
+    assert store.read("Users", "user-1").value == {"name": "User 1"}
+    assert store.get_last_applied_offset() == 1
+
+
+def test_duplicate_event_is_not_applied_twice(store):
+    event = make_event("shard-1", 1)
+
+    assert store.apply_replication_event(event) is True
+    assert store.apply_replication_event(event) is False
+    assert store.get_last_applied_offset() == 1
+    assert store.read("Users", "user-1").value == {"name": "User 1"}
+
+
+def test_event_with_missing_offset_is_rejected(store):
+    with pytest.raises(ReplicationSequenceError):
+        store.apply_replication_event(make_event("shard-1", 2))
+
+    assert store.get_last_applied_offset() == 0
+    assert store.read("Users", "user-2") is None
+
+
+def test_applied_record_and_offset_survive_database_reopen(tmp_path):
+    database_path = tmp_path / "follower.sqlite3"
+
+    first_store = SQLiteRecordStore(database_path, shard_id="shard-1")
+    first_store.initialize()
+    first_store.apply_replication_event(make_event("shard-1", 1))
+
+    second_store = SQLiteRecordStore(database_path, shard_id="shard-1")
+    second_store.initialize()
+
+    assert second_store.get_last_applied_offset() == 1
+    assert second_store.read("Users", "user-1").value == {"name": "User 1"}
+
+
+def test_failed_event_application_does_not_advance_offset(store):
+    with closing(store._connect()) as connection:
+        connection.execute(
+            """
+            CREATE TRIGGER reject_record_insert
+            BEFORE INSERT ON records
+            BEGIN
+                SELECT RAISE(ABORT, 'Simulated record apply failure');
+            END
+            """
+        )
+        connection.commit()
+
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply_replication_event(make_event("shard-1", 1))
+
+    assert store.get_last_applied_offset() == 0
 
 def test_record_version_increases_after_delete_and_recreate(store):
     store.create("Users", "user-1", {"name": "Alice"})

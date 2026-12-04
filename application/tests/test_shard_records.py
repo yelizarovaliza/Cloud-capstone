@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -8,7 +10,8 @@ from app.shard.main import app
 def client(tmp_path, monkeypatch, request):
     monkeypatch.setenv("SHARD_ID", "shard-1")
     monkeypatch.setenv("SHARD_REPLICA_ID", "replica-1")
-    monkeypatch.setenv("SHARD_ROLE", getattr(request, "param", "leader"))
+    role = getattr(request, "param", "leader")
+    monkeypatch.setenv("SHARD_ROLE", role)
     monkeypatch.setenv(
         "SHARD_BASE_URL",
         "http://127.0.0.1:8001",
@@ -39,6 +42,14 @@ def client(tmp_path, monkeypatch, request):
         "app.shard.main.register_with_coordinator",
         fake_register,
     )
+    if role == "follower":
+        async def wait_for_shutdown(self):
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(
+            "app.shard.main.FollowerSynchronizer.run_forever",
+            wait_for_shutdown,
+        )
 
     with TestClient(app) as test_client:
         yield test_client

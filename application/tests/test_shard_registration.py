@@ -1,5 +1,6 @@
 import asyncio
 import json
+from threading import Event
 
 import httpx
 import pytest
@@ -119,6 +120,57 @@ def test_shard_registers_during_startup(monkeypatch):
     ]
 
 
+def test_follower_starts_and_stops_background_synchronization(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setenv("SHARD_ID", "shard-1")
+    monkeypatch.setenv("SHARD_REPLICA_ID", "replica-2")
+    monkeypatch.setenv("SHARD_ROLE", "follower")
+    monkeypatch.setenv("SHARD_BASE_URL", "http://127.0.0.1:8002")
+    monkeypatch.setenv("COORDINATOR_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("SHARD_DB_PATH", str(tmp_path / "follower.sqlite3"))
+
+    async def fake_register(
+        coordinator_url: str,
+        shard_id: str,
+        replica_id: str,
+        role: str,
+        base_url: str,
+    ) -> dict:
+        return {
+            "shardId": shard_id,
+            "registered": True,
+            "virtualNodeCount": 128,
+        }
+
+    started = Event()
+    stopped = Event()
+
+    async def fake_run_forever(self):
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(
+        "app.shard.main.register_with_coordinator",
+        fake_register,
+    )
+    monkeypatch.setattr(
+        "app.shard.main.FollowerSynchronizer.run_forever",
+        fake_run_forever,
+    )
+
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert app.state.role == "follower"
+        assert started.wait(timeout=1)
+
+    assert stopped.wait(timeout=1)
+
+
 def test_shard_startup_fails_without_required_configuration(
     monkeypatch,
 ):
@@ -128,6 +180,5 @@ def test_shard_startup_fails_without_required_configuration(
     monkeypatch.delenv("SHARD_BASE_URL", raising=False)
     monkeypatch.delenv("COORDINATOR_URL", raising=False)
 
-    with pytest.raises(RuntimeError):
-        with TestClient(app):
-            pass
+    with pytest.raises(RuntimeError), TestClient(app):
+        pass

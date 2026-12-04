@@ -10,6 +10,10 @@ from app.schemas.replication_event import ReplicationEvent
 from app.services.record_errors import RecordAlreadyExistsError
 
 
+class ReplicationSequenceError(Exception):
+    """Raised when a follower receives an event with a missing offset."""
+
+
 class SQLiteRecordStore:
     """Local persistent key-value storage for one Shard."""
 
@@ -56,6 +60,16 @@ class SQLiteRecordStore:
                 CREATE TABLE IF NOT EXISTS replication_offsets (
                     shard_id TEXT PRIMARY KEY,
                     last_offset INTEGER NOT NULL CHECK (last_offset >= 0)
+                )
+                """
+            )
+
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS applied_replication_offsets (
+                    shard_id TEXT PRIMARY KEY,
+                    last_applied_offset INTEGER NOT NULL
+                        CHECK (last_applied_offset >= 0)
                 )
                 """
             )
@@ -230,6 +244,106 @@ class SQLiteRecordStore:
             ReplicationEvent.model_validate_json(row[0])
             for row in rows
         ]
+
+    def get_last_applied_offset(self) -> int:
+        """Return this replica's persisted synchronization checkpoint."""
+
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                """
+                SELECT last_applied_offset
+                FROM applied_replication_offsets
+                WHERE shard_id = ?
+                """,
+                (self.shard_id,),
+            ).fetchone()
+
+        return row[0] if row is not None else 0
+
+    def apply_replication_event(self, event: ReplicationEvent) -> bool:
+        """Apply the next event and checkpoint it atomically.
+
+        Returns False when the event offset has already been applied.
+        """
+
+        if event.shard_id != self.shard_id:
+            raise ValueError(
+                f"Event shard '{event.shard_id}' does not match "
+                f"this replica's shard '{self.shard_id}'."
+            )
+
+        with closing(self._connect()) as connection:
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                row = connection.execute(
+                    """
+                    SELECT last_applied_offset
+                    FROM applied_replication_offsets
+                    WHERE shard_id = ?
+                    """,
+                    (self.shard_id,),
+                ).fetchone()
+                last_applied_offset = row[0] if row is not None else 0
+
+                if event.offset <= last_applied_offset:
+                    connection.rollback()
+                    return False
+
+                expected_offset = last_applied_offset + 1
+                if event.offset != expected_offset:
+                    raise ReplicationSequenceError(
+                        f"Expected replication offset {expected_offset}, "
+                        f"received {event.offset}."
+                    )
+
+                if event.operation == "CREATE":
+                    connection.execute(
+                        """
+                        INSERT INTO records (
+                            table_name,
+                            partition_key,
+                            value_json
+                        )
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(table_name, partition_key)
+                        DO UPDATE SET value_json = excluded.value_json
+                        """,
+                        (
+                            event.table_name,
+                            event.partition_key,
+                            json.dumps(event.value),
+                        ),
+                    )
+                else:
+                    connection.execute(
+                        """
+                        DELETE FROM records
+                        WHERE table_name = ? AND partition_key = ?
+                        """,
+                        (event.table_name, event.partition_key),
+                    )
+
+                connection.execute(
+                    """
+                    INSERT INTO applied_replication_offsets (
+                        shard_id,
+                        last_applied_offset
+                    )
+                    VALUES (?, ?)
+                    ON CONFLICT(shard_id)
+                    DO UPDATE SET
+                        last_applied_offset = excluded.last_applied_offset
+                    """,
+                    (self.shard_id, event.offset),
+                )
+                connection.commit()
+
+            except Exception:
+                connection.rollback()
+                raise
+
+        return True
 
     def create(
         self,

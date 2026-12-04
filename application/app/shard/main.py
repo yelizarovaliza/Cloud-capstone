@@ -1,9 +1,11 @@
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 
+from app.services.follower_synchronizer import FollowerSynchronizer
 from app.shard.registration import register_with_coordinator
 from app.shard.routes.records import router as records_router
 from app.shard.routes.replication import router as replication_router
@@ -44,6 +46,7 @@ async def lifespan(app: FastAPI):
 
     app.state.record_store = record_store
     app.state.role = role
+    app.state.follower_synchronizer = None
 
     registration_result = await register_with_coordinator(
         coordinator_url=coordinator_url,
@@ -55,7 +58,25 @@ async def lifespan(app: FastAPI):
 
     app.state.registration = registration_result
 
-    yield
+    sync_task: asyncio.Task[None] | None = None
+    if role == "follower":
+        synchronizer = FollowerSynchronizer(
+            coordinator_url=coordinator_url,
+            shard_id=shard_id,
+            record_store=record_store,
+        )
+        app.state.follower_synchronizer = synchronizer
+        sync_task = asyncio.create_task(synchronizer.run_forever())
+
+    try:
+        yield
+    finally:
+        if sync_task is not None:
+            sync_task.cancel()
+            try:
+                await sync_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(
