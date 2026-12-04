@@ -17,6 +17,18 @@ def client():
     return TestClient(app)
 
 
+def register_replica(client, shard_id, replica_id, role, port):
+    return client.post(
+        "/v1/internal/shards/register",
+        json={
+            "shardId": shard_id,
+            "replicaId": replica_id,
+            "role": role,
+            "baseUrl": f"http://127.0.0.1:{port}",
+        },
+    )
+
+
 def test_register_new_shard_returns_201(client):
     response = client.post(
         "/v1/internal/shards/register",
@@ -169,3 +181,38 @@ def test_registration_endpoint_is_in_runtime_openapi(client):
     assert "200" in operation["responses"]
     assert "400" in operation["responses"]
     assert "409" in operation["responses"]
+
+    replicas_operation = schema["paths"][
+        "/v1/internal/shards/{shard_id}/replicas"
+    ]["get"]
+    assert "200" in replicas_operation["responses"]
+    assert "404" in replicas_operation["responses"]
+
+
+def test_get_replicas_returns_all_replicas_of_shard_group(client):
+    register_replica(client, "shard-1", "replica-1", "leader", 8001)
+    register_replica(client, "shard-1", "replica-2", "follower", 8002)
+    register_replica(client, "shard-1", "replica-3", "follower", 8003)
+
+    response = client.get("/v1/internal/shards/shard-1/replicas")
+
+    assert response.status_code == 200
+    replicas = response.json()
+    assert len(replicas) == 3
+    assert {replica["replicaId"] for replica in replicas} == {
+        "replica-1",
+        "replica-2",
+        "replica-3",
+    }
+    assert {replica["role"] for replica in replicas} == {
+        "leader",
+        "follower",
+    }
+    assert all(replica["shardId"] == "shard-1" for replica in replicas)
+
+
+def test_get_replicas_returns_404_for_unknown_shard_group(client):
+    response = client.get("/v1/internal/shards/unknown/replicas")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/problem+json")

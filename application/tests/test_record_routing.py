@@ -175,6 +175,39 @@ def test_repeated_registration_does_not_duplicate_ring_nodes(
         assert str(registration.base_url).rstrip("/") == ("http://127.0.0.1:8011")
 
 
+def test_follower_replicas_do_not_change_hash_ring_membership(
+    routing_setup,
+):
+    registry, router, _, _ = routing_setup
+
+    router.resolve("Users", "user-123")
+
+    assert router.ring.shard_count == 2
+    assert router.ring.ring_size == 2 * 128
+
+    registry.register(
+        ShardRegistration(
+            shardId="shard-1",
+            replicaId="replica-1-follower",
+            role="follower",
+            baseUrl="http://127.0.0.1:8011",
+        )
+    )
+    registry.register(
+        ShardRegistration(
+            shardId="shard-1",
+            replicaId="replica-1-follower-2",
+            role="follower",
+            baseUrl="http://127.0.0.1:8012",
+        )
+    )
+
+    router.resolve("Users", "user-123")
+
+    assert router.ring.shard_count == 2
+    assert router.ring.ring_size == 2 * 128
+
+
 def test_empty_registry_has_no_responsible_shard():
     from app.services.record_errors import ShardUnavailableError
 

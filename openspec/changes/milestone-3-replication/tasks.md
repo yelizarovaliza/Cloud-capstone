@@ -22,8 +22,8 @@
 - [x] 3.2 Update ShardRegistry to manage replica groups.
 - [x] 3.3 Enforce unique replica IDs and addresses.
 - [x] 3.4 Enforce exactly one Leader per replica group.
-- [ ] 3.5 Preserve consistent hashing across logical shard groups.
-- [ ] 3.6 Add replica discovery for read and write routing.
+- [x] 3.5 Preserve consistent hashing across logical shard groups.
+- [x] 3.6 Add replica discovery for read and write routing.
 
 ## 4. Replication Log
 

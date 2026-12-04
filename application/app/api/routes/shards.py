@@ -61,3 +61,26 @@ def register_shard(
         registered=True,
         virtualNodeCount=128,
     )
+
+
+@router.get(
+    "/{shard_id}/replicas",
+    response_model=list[ShardRegistration],
+    response_model_by_alias=True,
+    responses={
+        404: {"description": "Shard group not found"},
+    },
+)
+def get_shard_replicas(shard_id: str):
+    """Return all registered replicas of a logical shard group."""
+
+    replicas = shard_registry.get_replicas(shard_id)
+
+    if not replicas:
+        return problem_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="Shard group not found",
+            detail=f"Shard group '{shard_id}' is not registered.",
+        )
+
+    return replicas
