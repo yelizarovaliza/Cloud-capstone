@@ -3,6 +3,7 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from uuid import uuid4
 
 from app.schemas.record_response import Record
 from app.schemas.replication_event import ReplicationEvent
@@ -12,8 +13,13 @@ from app.services.record_errors import RecordAlreadyExistsError
 class SQLiteRecordStore:
     """Local persistent key-value storage for one Shard."""
 
-    def __init__(self, database_path: str | Path) -> None:
+    def __init__(
+        self,
+        database_path: str | Path,
+        shard_id: str,
+    ) -> None:
         self.database_path = Path(database_path)
+        self.shard_id = shard_id
 
     def initialize(self) -> None:
         """Create the database tables and replication log protections."""
@@ -84,6 +90,102 @@ class SQLiteRecordStore:
         connection.execute("PRAGMA busy_timeout = 5000")
         return connection
 
+    def _allocate_next_offset(
+        self,
+        connection: sqlite3.Connection,
+    ) -> int:
+        """Allocate the next offset inside the current transaction."""
+
+        counter_row = connection.execute(
+            """
+            SELECT last_offset
+            FROM replication_offsets
+            WHERE shard_id = ?
+            """,
+            (self.shard_id,),
+        ).fetchone()
+
+        log_row = connection.execute(
+            """
+            SELECT MAX(offset)
+            FROM replication_log
+            WHERE shard_id = ?
+            """,
+            (self.shard_id,),
+        ).fetchone()
+
+        last_counter = counter_row[0] if counter_row else 0
+        last_event = log_row[0] if log_row and log_row[0] is not None else 0
+
+        next_offset = max(last_counter, last_event) + 1
+
+        connection.execute(
+            """
+            INSERT INTO replication_offsets (shard_id, last_offset)
+            VALUES (?, ?)
+            ON CONFLICT(shard_id)
+            DO UPDATE SET last_offset = excluded.last_offset
+            """,
+            (self.shard_id, next_offset),
+        )
+
+        return next_offset
+
+
+    def _next_record_version(
+        self,
+        connection: sqlite3.Connection,
+        table_name: str,
+        partition_key: str,
+    ) -> int:
+        """Return the next version for a record."""
+
+        rows = connection.execute(
+            """
+            SELECT event_json
+            FROM replication_log
+            WHERE shard_id = ?
+            """,
+            (self.shard_id,),
+        ).fetchall()
+
+        last_version = 0
+        for (event_json,) in rows:
+            event = ReplicationEvent.model_validate_json(event_json)
+            if (
+                event.table_name == table_name
+                and event.partition_key == partition_key
+            ):
+                last_version = max(last_version, event.version)
+
+        return last_version + 1
+
+
+    def _insert_event(
+        self,
+        connection: sqlite3.Connection,
+        event: ReplicationEvent,
+    ) -> None:
+        """Insert an event using the current transaction."""
+
+        connection.execute(
+            """
+            INSERT INTO replication_log (
+                shard_id,
+                event_id,
+                offset,
+                event_json
+            )
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                event.shard_id,
+                str(event.event_id),
+                event.offset,
+                event.model_dump_json(by_alias=True),
+            ),
+        )
+
     def append_event(self, event: ReplicationEvent) -> None:
         """Append one replication event without modifying existing entries."""
         with closing(self._connect()) as connection:
@@ -130,29 +232,59 @@ class SQLiteRecordStore:
         partition_key: str,
         value: dict,
     ) -> Record:
-        """Insert a new record without overwriting an existing one."""
+        """Create a record and its replication event atomically."""
+
         serialized_value = json.dumps(value)
 
-        try:
-            with closing(self._connect()) as connection:
-                with connection:
-                    connection.execute(
-                        """
-                        INSERT INTO records (
-                            table_name,
-                            partition_key,
-                            value_json
-                        )
-                        VALUES (?, ?, ?)
-                        """,
-                        (
-                            table_name,
-                            partition_key,
-                            serialized_value,
-                        ),
+        with closing(self._connect()) as connection:
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                cursor = connection.execute(
+                    """
+                    INSERT OR IGNORE INTO records (
+                        table_name,
+                        partition_key,
+                        value_json
                     )
-        except sqlite3.IntegrityError as exc:
-            raise RecordAlreadyExistsError("The record already exists.") from exc
+                    VALUES (?, ?, ?)
+                    """,
+                    (
+                        table_name,
+                        partition_key,
+                        serialized_value,
+                    ),
+                )
+
+                if cursor.rowcount == 0:
+                    raise RecordAlreadyExistsError(
+                        "The record already exists."
+                    )
+
+                offset = self._allocate_next_offset(connection)
+                version = self._next_record_version(
+                    connection,
+                    table_name,
+                    partition_key,
+                )
+
+                event = ReplicationEvent(
+                    shardId=self.shard_id,
+                    eventId=uuid4(),
+                    offset=offset,
+                    tableName=table_name,
+                    partitionKey=partition_key,
+                    operation="CREATE",
+                    version=version,
+                    value=value,
+                )
+
+                self._insert_event(connection, event)
+                connection.commit()
+
+            except Exception:
+                connection.rollback()
+                raise
 
         return Record(
             tableName=table_name,
@@ -208,9 +340,12 @@ class SQLiteRecordStore:
         table_name: str,
         partition_key: str,
     ) -> bool:
-        """Delete a record and report whether it existed."""
+        """Delete a record and append its tombstone event atomically."""
+
         with closing(self._connect()) as connection:
-            with connection:
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
                 cursor = connection.execute(
                     """
                     DELETE FROM records
@@ -219,47 +354,80 @@ class SQLiteRecordStore:
                     (table_name, partition_key),
                 )
 
-        return cursor.rowcount > 0
+                if cursor.rowcount == 0:
+                    connection.rollback()
+                    return False
 
+                offset = self._allocate_next_offset(connection)
+                version = self._next_record_version(
+                    connection,
+                    table_name,
+                    partition_key,
+                )
+
+                event = ReplicationEvent(
+                    shardId=self.shard_id,
+                    eventId=uuid4(),
+                    offset=offset,
+                    tableName=table_name,
+                    partitionKey=partition_key,
+                    operation="DELETE",
+                    version=version,
+                    value=None,
+                )
+
+                self._insert_event(connection, event)
+                connection.commit()
+
+            except Exception:
+                connection.rollback()
+                raise
+
+        return True
     def get_next_offset(self, shard_id: str) -> int:
         """Atomically allocate the next offset for a logical shard."""
 
         with closing(self._connect()) as connection:
-            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.execute("BEGIN IMMEDIATE")
 
-            counter_row = connection.execute(
-                """
-                SELECT last_offset
-                FROM replication_offsets
-                WHERE shard_id = ?
-                """,
-                (shard_id,),
-            ).fetchone()
+                counter_row = connection.execute(
+                    """
+                    SELECT last_offset
+                    FROM replication_offsets
+                    WHERE shard_id = ?
+                    """,
+                    (shard_id,),
+                ).fetchone()
 
-            log_row = connection.execute(
-                """
-                SELECT MAX(offset)
-                FROM replication_log
-                WHERE shard_id = ?
-                """,
-                (shard_id,),
-            ).fetchone()
+                log_row = connection.execute(
+                    """
+                    SELECT MAX(offset)
+                    FROM replication_log
+                    WHERE shard_id = ?
+                    """,
+                    (shard_id,),
+                ).fetchone()
 
-            last_counter = counter_row[0] if counter_row else 0
-            last_event = log_row[0] if log_row and log_row[0] is not None else 0
+                last_counter = counter_row[0] if counter_row else 0
+                last_event = log_row[0] if log_row and log_row[0] is not None else 0
 
-            next_offset = max(last_counter, last_event) + 1
+                next_offset = max(last_counter, last_event) + 1
 
-            connection.execute(
-                """
-                INSERT INTO replication_offsets (shard_id, last_offset)
-                VALUES (?, ?)
-                ON CONFLICT(shard_id)
-                DO UPDATE SET last_offset = excluded.last_offset
-                """,
-                (shard_id, next_offset),
-            )
+                connection.execute(
+                    """
+                    INSERT INTO replication_offsets (shard_id, last_offset)
+                    VALUES (?, ?)
+                    ON CONFLICT(shard_id)
+                    DO UPDATE SET last_offset = excluded.last_offset
+                    """,
+                    (shard_id, next_offset),
+                )
 
-            connection.commit()
+                connection.commit()
+
+            except Exception:
+                connection.rollback()
+                raise
 
         return next_offset

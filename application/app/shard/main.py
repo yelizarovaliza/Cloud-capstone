@@ -35,7 +35,10 @@ async def lifespan(app: FastAPI):
         )
     )
 
-    record_store = SQLiteRecordStore(database_path)
+    record_store = SQLiteRecordStore(
+        database_path=database_path,
+        shard_id=shard_id,
+    )    
     record_store.initialize()
 
     app.state.record_store = record_store

@@ -12,7 +12,7 @@ from app.storage.sqlite_record_store import SQLiteRecordStore
 @pytest.fixture
 def store(tmp_path):
     database_path = tmp_path / "shard.sqlite3"
-    record_store = SQLiteRecordStore(database_path)
+    record_store = SQLiteRecordStore(database_path, shard_id="shard-1")
     record_store.initialize()
     return record_store
 
@@ -68,14 +68,60 @@ def test_delete_record(store):
     assert store.delete("Users", "user-1") is False
 
 
+def test_create_rolls_back_record_when_event_append_fails(store, monkeypatch):
+    def fail_append(connection, event):
+        raise RuntimeError("Simulated event append failure")
+
+    monkeypatch.setattr(store, "_insert_event", fail_append)
+
+    with pytest.raises(RuntimeError, match="Simulated event append failure"):
+        store.create("Users", "user-atomic", {"name": "Alice"})
+
+    assert store.read("Users", "user-atomic") is None
+    assert store.get_events("shard-1") == []
+
+
+def test_delete_rolls_back_record_when_event_append_fails(store, monkeypatch):
+    store.create("Users", "user-atomic", {"name": "Alice"})
+    original_events = store.get_events("shard-1")
+
+    def fail_append(connection, event):
+        raise RuntimeError("Simulated event append failure")
+
+    monkeypatch.setattr(store, "_insert_event", fail_append)
+
+    with pytest.raises(RuntimeError, match="Simulated event append failure"):
+        store.delete("Users", "user-atomic")
+
+    assert store.read("Users", "user-atomic") == Record(
+        tableName="Users",
+        partitionKey="user-atomic",
+        value={"name": "Alice"},
+    )
+    assert store.get_events("shard-1") == original_events
+
+
+def test_create_and_delete_append_replication_events(store):
+    store.create("Users", "user-1", {"name": "Alice"})
+
+    assert store.delete("Users", "user-1") is True
+
+    events = store.get_events("shard-1")
+    assert len(events) == 2
+    assert [event.operation for event in events] == ["CREATE", "DELETE"]
+    assert [event.offset for event in events] == [1, 2]
+    assert [event.version for event in events] == [1, 2]
+    assert events[1].value is None
+
+
 def test_data_survives_database_reopen(tmp_path):
     database_path = tmp_path / "persistent.sqlite3"
 
-    first_store = SQLiteRecordStore(database_path)
+    first_store = SQLiteRecordStore(database_path, shard_id="shard-1")
     first_store.initialize()
     first_store.create("Users", "user-1", {"name": "Alice"})
 
-    second_store = SQLiteRecordStore(database_path)
+    second_store = SQLiteRecordStore(database_path, shard_id="shard-1")
     second_store.initialize()
 
     record = second_store.read("Users", "user-1")
@@ -126,13 +172,13 @@ def test_replication_events_are_isolated_by_shard(store):
 def test_replication_log_survives_database_reopen(tmp_path):
     database_path = tmp_path / "persistent.sqlite3"
 
-    first_store = SQLiteRecordStore(database_path)
+    first_store = SQLiteRecordStore(database_path, shard_id="shard-1")
     first_store.initialize()
 
     event = make_event("shard-1", 1)
     first_store.append_event(event)
 
-    second_store = SQLiteRecordStore(database_path)
+    second_store = SQLiteRecordStore(database_path, shard_id="shard-1")
     second_store.initialize()
 
     assert second_store.get_events("shard-1") == [event]
@@ -170,3 +216,42 @@ def test_replication_log_prevents_update_and_delete(store):
             )
 
     assert store.get_events("shard-1") == [event]
+
+
+def test_offsets_start_at_one(store):
+    assert store.get_next_offset("shard-1") == 1
+
+
+def test_offsets_increase_monotonically(store):
+    assert store.get_next_offset("shard-1") == 1
+    assert store.get_next_offset("shard-1") == 2
+    assert store.get_next_offset("shard-1") == 3
+
+
+def test_offsets_are_independent_between_shards(store):
+    assert store.get_next_offset("shard-1") == 1
+    assert store.get_next_offset("shard-2") == 1
+    assert store.get_next_offset("shard-1") == 2
+    assert store.get_next_offset("shard-2") == 2
+
+
+def test_offset_counter_survives_database_reopen(tmp_path):
+    database_path = tmp_path / "persistent.sqlite3"
+
+    first_store = SQLiteRecordStore(database_path, shard_id="shard-1")
+    first_store.initialize()
+
+    assert first_store.get_next_offset("shard-1") == 1
+    assert first_store.get_next_offset("shard-1") == 2
+
+    second_store = SQLiteRecordStore(database_path, shard_id="shard-1")
+    second_store.initialize()
+
+    assert second_store.get_next_offset("shard-1") == 3
+
+
+def test_offset_continues_after_existing_log_event(store):
+    event = make_event("shard-1", 5)
+    store.append_event(event)
+
+    assert store.get_next_offset("shard-1") == 6
