@@ -22,6 +22,8 @@ def test_register_new_shard_returns_201(client):
         "/v1/internal/shards/register",
         json={
             "shardId": "shard-1",
+            "replicaId": "replica-1",
+            "role": "leader",
             "baseUrl": "http://127.0.0.1:8001",
         },
     )
@@ -37,6 +39,8 @@ def test_register_new_shard_returns_201(client):
 def test_repeated_registration_returns_200(client):
     payload = {
         "shardId": "shard-1",
+        "replicaId": "replica-1",
+        "role": "leader",
         "baseUrl": "http://127.0.0.1:8001",
     }
 
@@ -49,6 +53,8 @@ def test_repeated_registration_returns_200(client):
         "/v1/internal/shards/register",
         json={
             "shardId": "shard-1",
+            "replicaId": "replica-1",
+            "role": "leader",
             "baseUrl": "http://127.0.0.1:8011",
         },
     )
@@ -67,6 +73,8 @@ def test_different_shard_with_same_address_returns_409(client):
         "/v1/internal/shards/register",
         json={
             "shardId": "shard-1",
+            "replicaId": "replica-1",
+            "role": "leader",
             "baseUrl": "http://127.0.0.1:8001",
         },
     )
@@ -75,6 +83,8 @@ def test_different_shard_with_same_address_returns_409(client):
         "/v1/internal/shards/register",
         json={
             "shardId": "shard-2",
+            "replicaId": "replica-2",
+            "role": "leader",
             "baseUrl": "http://127.0.0.1:8001",
         },
     )
@@ -84,11 +94,38 @@ def test_different_shard_with_same_address_returns_409(client):
     assert len(shard_registry.get_all()) == 1
 
 
+def test_second_leader_returns_409(client):
+    client.post(
+        "/v1/internal/shards/register",
+        json={
+            "shardId": "shard-1",
+            "replicaId": "replica-1",
+            "role": "leader",
+            "baseUrl": "http://127.0.0.1:8001",
+        },
+    )
+
+    response = client.post(
+        "/v1/internal/shards/register",
+        json={
+            "shardId": "shard-1",
+            "replicaId": "replica-2",
+            "role": "leader",
+            "baseUrl": "http://127.0.0.1:8002",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.headers["content-type"].startswith("application/problem+json")
+
+
 def test_invalid_registration_returns_400(client):
     response = client.post(
         "/v1/internal/shards/register",
         json={
             "shardId": "",
+            "replicaId": "",
+            "role": "leader",
             "baseUrl": "not-a-url",
         },
     )

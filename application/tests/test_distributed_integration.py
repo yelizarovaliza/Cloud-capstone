@@ -75,7 +75,7 @@ def distributed_environment(tmp_path, monkeypatch):
                     "/v1/internal/shards/register",
                     json={
                         "shardId": unavailable_shard_id,
-                        "replicaId": "replica-1",
+                        "replicaId": "replica-2",
                         "role": "leader",
                         "baseUrl": unavailable_base_url,
                     },

@@ -7,6 +7,8 @@ from app.shard.main import app
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("SHARD_ID", "shard-1")
+    monkeypatch.setenv("SHARD_REPLICA_ID", "replica-1")
+    monkeypatch.setenv("SHARD_ROLE", "leader")
     monkeypatch.setenv(
         "SHARD_BASE_URL",
         "http://127.0.0.1:8001",
@@ -23,6 +25,8 @@ def client(tmp_path, monkeypatch):
     async def fake_register(
         coordinator_url: str,
         shard_id: str,
+        replica_id: str,
+        role: str,
         base_url: str,
     ) -> dict:
         return {

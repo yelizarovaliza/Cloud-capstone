@@ -38,12 +38,16 @@ def test_unavailable_responsible_shard_has_no_fallback():
     registry.register(
         ShardRegistration(
             shardId="shard-1",
+            replicaId="replica-1",
+            role="leader",
             baseUrl="http://127.0.0.1:8001",
         )
     )
     registry.register(
         ShardRegistration(
             shardId="shard-2",
+            replicaId="replica-2",
+            role="leader",
             baseUrl="http://127.0.0.1:8002",
         )
     )

@@ -6,6 +6,8 @@ from app.schemas.shard import (
     ShardRegistrationResult,
 )
 from app.services.shard_registry import (
+    DuplicateLeaderError,
+    DuplicateReplicaIdError,
     DuplicateShardAddressError,
     shard_registry,
 )
@@ -39,7 +41,11 @@ def register_shard(
 
     try:
         created, registration = shard_registry.register(payload)
-    except DuplicateShardAddressError as exc:
+    except (
+        DuplicateShardAddressError,
+        DuplicateReplicaIdError,
+        DuplicateLeaderError,
+    ) as exc:
         return problem_response(
             status_code=status.HTTP_409_CONFLICT,
             title="Shard address conflict",

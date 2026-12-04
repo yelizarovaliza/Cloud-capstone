@@ -43,12 +43,16 @@ def routing_setup():
     registry.register(
         ShardRegistration(
             shardId="shard-1",
+            replicaId="replica-1",
+            role="leader",
             baseUrl="http://127.0.0.1:8001",
         )
     )
     registry.register(
         ShardRegistration(
             shardId="shard-2",
+            replicaId="replica-2",
+            role="leader",
             baseUrl="http://127.0.0.1:8002",
         )
     )
@@ -132,6 +136,8 @@ def test_new_registration_updates_ring_membership(
     registry.register(
         ShardRegistration(
             shardId="shard-3",
+            replicaId="replica-3",
+            role="leader",
             baseUrl="http://127.0.0.1:8003",
         )
     )
@@ -154,6 +160,8 @@ def test_repeated_registration_does_not_duplicate_ring_nodes(
     registry.register(
         ShardRegistration(
             shardId="shard-1",
+            replicaId="replica-1",
+            role="leader",
             baseUrl="http://127.0.0.1:8011",
         )
     )

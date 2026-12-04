@@ -49,7 +49,7 @@ For the selected configuration:
 
 A write is acknowledged after the Leader commits its local durable transaction. Follower acknowledgements are not required.
 
-A read queries all three replicas and selects the newest available version. If fewer than three valid responses are received, the Coordinator returns an availability error.
+A read queries all three replicas and selects the newest available version. This provides equal read-request participation across all replicas through fan-out. It does not reduce the total read work: every client read generates one read request per replica. If fewer than three valid responses are received, the Coordinator returns an availability error.
 
 ## Alternatives Considered
 

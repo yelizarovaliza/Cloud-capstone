@@ -102,7 +102,7 @@ Not selected because it transfers more data than necessary when only a small num
 - Polling introduces synchronization delay.
 - The Leader must retain events needed by Followers.
 - A long-unavailable Follower may accumulate a large backlog.
-- Followers may temporarily serve older versions of records.
+- Followers may temporarily serve older versions of records. The Coordinator must not return a successful client read based on a single potentially stale Follower response. It must collect all three valid replica responses and select the newest version.
 
 ## Scope
 
