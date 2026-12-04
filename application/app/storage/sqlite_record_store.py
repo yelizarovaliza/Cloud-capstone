@@ -76,6 +76,18 @@ class SQLiteRecordStore:
 
             connection.execute(
                 """
+                CREATE TABLE IF NOT EXISTS applied_replication_events (
+                    shard_id TEXT NOT NULL,
+                    offset INTEGER NOT NULL,
+                    event_id TEXT NOT NULL,
+                    PRIMARY KEY (shard_id, offset),
+                    UNIQUE (shard_id, event_id)
+                )
+                """
+            )
+
+            connection.execute(
+                """
                 CREATE TRIGGER IF NOT EXISTS prevent_replication_log_update
                 BEFORE UPDATE ON replication_log
                 BEGIN
@@ -287,6 +299,26 @@ class SQLiteRecordStore:
                 last_applied_offset = row[0] if row is not None else 0
 
                 if event.offset <= last_applied_offset:
+                    applied_event = connection.execute(
+                        """
+                        SELECT event_id
+                        FROM applied_replication_events
+                        WHERE shard_id = ? AND offset = ?
+                        """,
+                        (self.shard_id, event.offset),
+                    ).fetchone()
+
+                    if applied_event is None:
+                        raise ReplicationSequenceError(
+                            f"Offset {event.offset} is already checkpointed, "
+                            "but its event identity is unavailable."
+                        )
+
+                    if applied_event[0] != str(event.event_id):
+                        raise ReplicationSequenceError(
+                            f"Conflicting event received for offset {event.offset}."
+                        )
+
                     connection.rollback()
                     return False
 
@@ -295,6 +327,20 @@ class SQLiteRecordStore:
                     raise ReplicationSequenceError(
                         f"Expected replication offset {expected_offset}, "
                         f"received {event.offset}."
+                    )
+
+                existing_event = connection.execute(
+                    """
+                    SELECT offset
+                    FROM applied_replication_events
+                    WHERE shard_id = ? AND event_id = ?
+                    """,
+                    (self.shard_id, str(event.event_id)),
+                ).fetchone()
+                if existing_event is not None:
+                    raise ReplicationSequenceError(
+                        f"Event ID '{event.event_id}' was already applied "
+                        f"at offset {existing_event[0]}."
                     )
 
                 if event.operation == "CREATE":
@@ -324,6 +370,17 @@ class SQLiteRecordStore:
                         (event.table_name, event.partition_key),
                     )
 
+                connection.execute(
+                    """
+                    INSERT INTO applied_replication_events (
+                        shard_id,
+                        offset,
+                        event_id
+                    )
+                    VALUES (?, ?, ?)
+                    """,
+                    (self.shard_id, event.offset, str(event.event_id)),
+                )
                 connection.execute(
                     """
                     INSERT INTO applied_replication_offsets (

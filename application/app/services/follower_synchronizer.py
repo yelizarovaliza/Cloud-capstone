@@ -111,12 +111,13 @@ class FollowerSynchronizer:
                         exc_info=True,
                     )
                 except httpx.HTTPStatusError as exc:
-                    if exc.response.status_code < 500:
+                    status_code = exc.response.status_code
+                    if status_code < 500 and status_code not in {408, 429}:
                         raise
                     logger.warning(
                         "Coordinator or Leader returned HTTP %s for shard %s; "
                         "will retry.",
-                        exc.response.status_code,
+                        status_code,
                         self.shard_id,
                     )
 

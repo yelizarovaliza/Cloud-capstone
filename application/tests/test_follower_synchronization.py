@@ -2,6 +2,7 @@ import asyncio
 from uuid import uuid4
 
 import httpx
+import pytest
 
 from app.schemas.replication_event import ReplicationEvent
 from app.services.follower_synchronizer import FollowerSynchronizer
@@ -125,7 +126,11 @@ def test_synchronizer_resumes_from_persisted_offset(tmp_path):
     assert restarted_store.read("Users", "user-2").value == {"name": "user-2"}
 
 
-def test_synchronizer_retries_after_leader_unavailability(tmp_path):
+@pytest.mark.parametrize("failure_status", [408, 429, 503])
+def test_synchronizer_retries_after_leader_unavailability(
+    tmp_path,
+    failure_status,
+):
     store = setup_store(tmp_path)
     store.apply_replication_event(make_event(1, "CREATE", "user-1"))
     second_event = make_event(2, "CREATE", "user-2")
@@ -150,7 +155,7 @@ def test_synchronizer_retries_after_leader_unavailability(tmp_path):
 
         leader_requests += 1
         if leader_requests == 1:
-            return httpx.Response(503, request=request)
+            return httpx.Response(failure_status, request=request)
 
         return httpx.Response(
             200,

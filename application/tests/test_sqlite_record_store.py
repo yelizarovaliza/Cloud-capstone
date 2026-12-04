@@ -270,10 +270,26 @@ def test_apply_event_updates_record_and_checkpoint_atomically(store):
 
 
 def test_duplicate_event_is_not_applied_twice(store):
-    event = make_event("shard-1", 1)
+    first_event = make_event("shard-1", 1)
+    second_event = make_event("shard-1", 2)
 
-    assert store.apply_replication_event(event) is True
-    assert store.apply_replication_event(event) is False
+    assert store.apply_replication_event(first_event) is True
+    assert store.apply_replication_event(second_event) is True
+    assert store.apply_replication_event(first_event) is False
+    assert store.get_last_applied_offset() == 2
+    assert store.read("Users", "user-1").value == {"name": "User 1"}
+    assert store.read("Users", "user-2").value == {"name": "User 2"}
+
+
+def test_conflicting_event_id_for_applied_offset_is_rejected(store):
+    applied_event = make_event("shard-1", 1)
+    store.apply_replication_event(applied_event)
+
+    conflicting_event = make_event("shard-1", 1)
+
+    with pytest.raises(ReplicationSequenceError, match="Conflicting event"):
+        store.apply_replication_event(conflicting_event)
+
     assert store.get_last_applied_offset() == 1
     assert store.read("Users", "user-1").value == {"name": "User 1"}
 
