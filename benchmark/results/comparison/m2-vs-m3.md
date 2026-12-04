@@ -23,10 +23,6 @@ The M3 implementation uses three replicas per logical shard group, asynchronous 
 | Throughput             | 3.251 ops/sec | 2.843 ops/sec |
 | INSERT operations      |           100 |           100 |
 | Average INSERT latency |    304,968 µs |    349,285 µs |
-| Minimum INSERT latency |    279,296 µs |    430,336 µs |
-| Maximum INSERT latency |    436,223 µs |    483,839 µs |
-| p95 INSERT latency     |    436,223 µs |    483,839 µs |
-| p99 INSERT latency     |    436,223 µs |    483,839 µs |
 | Minimum INSERT latency |    167,424 µs |    172,672 µs |
 | Maximum INSERT latency |    626,687 µs |    498,431 µs |
 | p95 INSERT latency     |    453,631 µs |    430,847 µs |
@@ -46,6 +42,10 @@ The M3 implementation uses three replicas per logical shard group, asynchronous 
 | p99 READ latency       |    462,335 µs |    791,551 µs |
 | INSERT operations      |             6 |             4 |
 | Average INSERT latency |    363,861 µs |    446,400 µs |
+| Minimum INSERT latency |    279,296 µs |    430,336 µs |
+| Maximum INSERT latency |    436,223 µs |    483,839 µs |
+| p95 INSERT latency     |    436,223 µs |    483,839 µs |
+| p99 INSERT latency     |    436,223 µs |    483,839 µs |
 
 ## 4. Observations
 
