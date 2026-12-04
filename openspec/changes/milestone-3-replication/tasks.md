@@ -75,11 +75,11 @@
 
 ## 9. Benchmarking
 
-- [ ] 9.1 Create a Milestone 3 YCSB workload using the existing binding.
-- [ ] 9.2 Run the Milestone 2 baseline under documented conditions.
-- [ ] 9.3 Run the Milestone 3 benchmark under equivalent conditions.
-- [ ] 9.4 Record throughput, average latency, p95, and p99.
-- [ ] 9.5 Compare the results and document replication overhead.
+- [x] 9.1 Create a Milestone 3 YCSB workload using the existing binding.
+- [x] 9.2 Run the Milestone 2 baseline under documented conditions.
+- [x] 9.3 Run the Milestone 3 benchmark under equivalent conditions.
+- [x] 9.4 Record throughput, average latency, p95, and p99.
+- [x] 9.5 Compare the results and document replication overhead.
 
 ## 10. Documentation and Final Verification
 
