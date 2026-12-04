@@ -83,10 +83,10 @@
 
 ## 10. Documentation and Final Verification
 
-- [ ] 10.1 Update the Milestone 3 architecture documentation.
-- [ ] 10.2 Update requirements traceability.
-- [ ] 10.3 Document replication behavior and failure limitations.
-- [ ] 10.4 Document benchmark results.
-- [ ] 10.5 Verify OpenAPI documentation.
-- [ ] 10.6 Verify CI checks.
-- [ ] 10.7 Review the final Milestone 3 implementation against the assignment.
+- [x] 10.1 Update the Milestone 3 architecture documentation.
+- [x] 10.2 Update requirements traceability.
+- [x] 10.3 Document replication behavior and failure limitations.
+- [x] 10.4 Document benchmark results.
+- [x] 10.5 Verify OpenAPI documentation.
+- [x] 10.6 Verify CI checks.
+- [x] 10.7 Review the final Milestone 3 implementation against the assignment.

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Cloud Capstone Distributed Key-Value API
   version: 0.2.0
-  description: Proposed Milestone 2 REST contract. This document is not an implementation.
+  description: REST API contract for the implemented Milestone 3 distributed key-value store, including replica registration, replication, and quorum reads.
 servers:
   - url: https://coordinator.example.invalid
     description: Placeholder public Coordinator URL
@@ -148,6 +148,27 @@ paths:
         "400":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+  /v1/internal/shards/{shard_id}/replicas:
+    parameters:
+      - name: shard_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getShardReplicas
+      summary: Retrieve all replicas registered for a shard group
+      responses:
+        "200":
+          description: Registered replicas in the shard group
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ShardRegistration"
+        "404":
           $ref: "#/components/responses/Problem"
   /v1/internal/tables/{tableName}/records/{partitionKey}:
     parameters:
@@ -405,12 +426,23 @@ components:
       additionalProperties: false
       required:
         - shardId
+        - replicaId
+        - role
         - baseUrl
       properties:
         shardId:
           type: string
           minLength: 1
           maxLength: 128
+        replicaId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        role:
+          type: string
+          enum:
+            - leader
+            - follower
         baseUrl:
           type: string
           format: uri

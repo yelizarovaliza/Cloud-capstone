@@ -99,3 +99,56 @@ def test_runtime_public_paths_match_approved_yaml():
         )
         runtime_parameters = item_parameter_names(runtime_item)
         assert runtime_parameters == approved_parameters
+
+
+def test_internal_replica_registration_contract_matches_implementation():
+    yaml_path = Path(__file__).parents[2] / "docs" / "api" / "openapi.yaml"
+    approved = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+    runtime = app.openapi()
+
+    assert approved["info"]["description"] == (
+        "REST API contract for the implemented Milestone 3 distributed key-value "
+        "store, including replica registration, replication, and quorum reads."
+    )
+
+    registration = approved["components"]["schemas"]["ShardRegistration"]
+    runtime_registration = runtime["components"]["schemas"]["ShardRegistration"]
+    assert set(registration["required"]) == {
+        "shardId",
+        "replicaId",
+        "role",
+        "baseUrl",
+    }
+    assert registration["properties"]["role"]["enum"] == ["leader", "follower"]
+    assert set(runtime_registration["required"]) == set(registration["required"])
+    assert runtime_registration["properties"]["role"]["enum"] == (
+        registration["properties"]["role"]["enum"]
+    )
+    assert registration["properties"]["replicaId"] == {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+    }
+
+    path = "/v1/internal/shards/{shard_id}/replicas"
+    assert path in approved["paths"]
+    assert path in runtime["paths"]
+    approved_operation = approved["paths"][path]["get"]
+    runtime_operation = runtime["paths"][path]["get"]
+    assert set(approved_operation["responses"]) == set(
+        runtime_operation["responses"]
+    )
+    assert set(approved_operation["responses"]) == {"200", "404"}
+    assert (
+        approved_operation["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ]["items"]["$ref"]
+        == "#/components/schemas/ShardRegistration"
+    )
+    runtime_schema = runtime_operation["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+    assert runtime_schema["type"] == "array"
+    assert runtime_schema["items"]["$ref"] == (
+        "#/components/schemas/ShardRegistration"
+    )
