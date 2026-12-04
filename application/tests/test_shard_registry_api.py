@@ -119,6 +119,32 @@ def test_second_leader_returns_409(client):
     assert response.headers["content-type"].startswith("application/problem+json")
 
 
+def test_replica_role_change_returns_409(client):
+    client.post(
+        "/v1/internal/shards/register",
+        json={
+            "shardId": "shard-1",
+            "replicaId": "replica-1",
+            "role": "leader",
+            "baseUrl": "http://127.0.0.1:8001",
+        },
+    )
+
+    response = client.post(
+        "/v1/internal/shards/register",
+        json={
+            "shardId": "shard-1",
+            "replicaId": "replica-1",
+            "role": "follower",
+            "baseUrl": "http://127.0.0.1:8001",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert shard_registry.get("shard-1").role == "leader"
+
+
 def test_invalid_registration_returns_400(client):
     response = client.post(
         "/v1/internal/shards/register",

@@ -16,6 +16,10 @@ class DuplicateLeaderError(Exception):
     """Raised when a shard group already has a Leader."""
 
 
+class ReplicaRoleConflictError(Exception):
+    """Raised when an existing replica attempts to change its role."""
+
+
 class ShardRegistry:
     """In-memory registry of logical shard groups and their replicas."""
 
@@ -69,21 +73,10 @@ class ShardRegistry:
             existing = replicas.get(replica_id)
 
             if existing is not None:
-                if (
-                    existing.role == "leader"
-                    and registration.role == "follower"
-                ):
-                    raise DuplicateLeaderError(
-                        f"Replica '{replica_id}' cannot change "
-                        "from Leader to Follower."
-                    )
-
-                if (
-                    registration.role == "leader"
-                    and existing.role != "leader"
-                ):
-                    raise DuplicateLeaderError(
-                        f"Shard group '{shard_id}' already has a Leader."
+                if existing.role != registration.role:
+                    raise ReplicaRoleConflictError(
+                        f"Replica '{replica_id}' cannot change its role "
+                        f"from '{existing.role}' to '{registration.role}'."
                     )
 
                 self._shards[shard_id][replica_id] = normalized
@@ -134,6 +127,8 @@ class ShardRegistry:
                         break
 
             return leaders
+
+    
 
     def clear(self) -> None:
         """Remove all registered replicas."""

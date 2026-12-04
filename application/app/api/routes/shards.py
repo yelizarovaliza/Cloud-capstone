@@ -9,6 +9,7 @@ from app.services.shard_registry import (
     DuplicateLeaderError,
     DuplicateReplicaIdError,
     DuplicateShardAddressError,
+    ReplicaRoleConflictError,
     shard_registry,
 )
 
@@ -45,6 +46,7 @@ def register_shard(
         DuplicateShardAddressError,
         DuplicateReplicaIdError,
         DuplicateLeaderError,
+        ReplicaRoleConflictError,
     ) as exc:
         return problem_response(
             status_code=status.HTTP_409_CONFLICT,

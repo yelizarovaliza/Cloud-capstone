@@ -2,26 +2,26 @@
 
 ## 1. Specification and Architecture
 
-- [ ] 1.1 Review the Milestone 3 proposal and design.
-- [ ] 1.2 Define functional requirements for replica registration and replica groups.
-- [ ] 1.3 Define requirements for Leader-based write handling.
-- [ ] 1.4 Define requirements for the append-only replication log.
-- [ ] 1.5 Define requirements for follower synchronization and recovery.
-- [ ] 1.6 Define requirements for quorum reads and version selection.
-- [ ] 1.7 Define requirements for replica failure handling.
+- [x] 1.1 Review the Milestone 3 proposal and design.
+- [x] 1.2 Define functional requirements for replica registration and replica groups.
+- [x] 1.3 Define requirements for Leader-based write handling.
+- [x] 1.4 Define requirements for the append-only replication log.
+- [x] 1.5 Define requirements for follower synchronization and recovery.
+- [x] 1.6 Define requirements for quorum reads and version selection.
+- [x] 1.7 Define requirements for replica failure handling.
 
 ## 2. Architecture Decision Records
 
-- [ ] 2.1 Create ADR-008 documenting the replication model and N/W/R values.
-- [ ] 2.2 Create ADR-009 documenting follower synchronization and recovery.
-- [ ] 2.3 Create ADR-010 documenting the replication log, ordering, and versioning.
+- [x] 2.1 Create ADR-008 documenting the replication model and N/W/R values.
+- [x] 2.2 Create ADR-009 documenting follower synchronization and recovery.
+- [x] 2.3 Create ADR-010 documenting the replication log, ordering, and versioning.
 
 ## 3. Replica Registration and Routing
 
-- [ ] 3.1 Extend shard registration with replica ID and replica role.
-- [ ] 3.2 Update ShardRegistry to manage replica groups.
-- [ ] 3.3 Enforce unique replica IDs and addresses.
-- [ ] 3.4 Enforce exactly one Leader per replica group.
+- [x] 3.1 Extend shard registration with replica ID and replica role.
+- [x] 3.2 Update ShardRegistry to manage replica groups.
+- [x] 3.3 Enforce unique replica IDs and addresses.
+- [x] 3.4 Enforce exactly one Leader per replica group.
 - [ ] 3.5 Preserve consistent hashing across logical shard groups.
 - [ ] 3.6 Add replica discovery for read and write routing.
 

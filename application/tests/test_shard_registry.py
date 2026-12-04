@@ -6,7 +6,8 @@ from app.services.shard_registry import (
     DuplicateLeaderError,
     DuplicateReplicaIdError,
     DuplicateShardAddressError,
-    ShardRegistry,
+    ReplicaRoleConflictError,
+    ShardRegistry, 
 )
 
 
@@ -190,6 +191,55 @@ def test_clear_removes_all_replicas(registry):
             "shard-1", "replica-2", "follower", "http://127.0.0.1:8002"
         )
     )
+
+def test_leader_cannot_change_to_follower(registry):
+    registry.register(
+        make_registration(
+            "shard-1",
+            "replica-1",
+            "leader",
+            "http://127.0.0.1:8001",
+        )
+    )
+
+    with pytest.raises(ReplicaRoleConflictError):
+        registry.register(
+            make_registration(
+                "shard-1",
+                "replica-1",
+                "follower",
+                "http://127.0.0.1:8001",
+            )
+        )
+
+
+def test_follower_cannot_become_second_leader(registry):
+    registry.register(
+        make_registration(
+            "shard-1",
+            "replica-1",
+            "leader",
+            "http://127.0.0.1:8001",
+        )
+    )
+    registry.register(
+        make_registration(
+            "shard-1",
+            "replica-2",
+            "follower",
+            "http://127.0.0.1:8002",
+        )
+    )
+
+    with pytest.raises(ReplicaRoleConflictError):
+        registry.register(
+            make_registration(
+                "shard-1",
+                "replica-2",
+                "leader",
+                "http://127.0.0.1:8002",
+            )
+        )
 
     registry.clear()
 
