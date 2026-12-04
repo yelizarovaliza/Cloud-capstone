@@ -1,11 +1,10 @@
-
 import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
-from app.schemas.record_response import Record
+from app.schemas.record_response import Record, ReplicaRecordState
 from app.schemas.replication_event import ReplicationEvent
 from app.services.record_errors import RecordAlreadyExistsError
 
@@ -40,6 +39,23 @@ class SQLiteRecordStore:
                     partition_key TEXT NOT NULL,
                     value_json TEXT NOT NULL,
                     PRIMARY KEY (table_name, partition_key)
+                )
+                """
+            )
+
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS record_states (
+                    table_name TEXT NOT NULL,
+                    partition_key TEXT NOT NULL,
+                    version INTEGER NOT NULL CHECK (version >= 1),
+                    deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
+                    value_json TEXT,
+                    PRIMARY KEY (table_name, partition_key),
+                    CHECK (
+                        (deleted = 1 AND value_json IS NULL)
+                        OR (deleted = 0 AND value_json IS NOT NULL)
+                    )
                 )
                 """
             )
@@ -157,7 +173,6 @@ class SQLiteRecordStore:
 
         return next_offset
 
-
     def _next_record_version(
         self,
         connection: sqlite3.Connection,
@@ -178,14 +193,10 @@ class SQLiteRecordStore:
         last_version = 0
         for (event_json,) in rows:
             event = ReplicationEvent.model_validate_json(event_json)
-            if (
-                event.table_name == table_name
-                and event.partition_key == partition_key
-            ):
+            if event.table_name == table_name and event.partition_key == partition_key:
                 last_version = max(last_version, event.version)
 
         return last_version + 1
-
 
     def _insert_event(
         self,
@@ -209,6 +220,36 @@ class SQLiteRecordStore:
                 str(event.event_id),
                 event.offset,
                 event.model_dump_json(by_alias=True),
+            ),
+        )
+
+    @staticmethod
+    def _store_record_state(
+        connection: sqlite3.Connection,
+        event: ReplicationEvent,
+    ) -> None:
+        connection.execute(
+            """
+            INSERT INTO record_states (
+                table_name,
+                partition_key,
+                version,
+                deleted,
+                value_json
+            )
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(table_name, partition_key)
+            DO UPDATE SET
+                version = excluded.version,
+                deleted = excluded.deleted,
+                value_json = excluded.value_json
+            """,
+            (
+                event.table_name,
+                event.partition_key,
+                event.version,
+                int(event.operation == "DELETE"),
+                json.dumps(event.value) if event.value is not None else None,
             ),
         )
 
@@ -252,10 +293,7 @@ class SQLiteRecordStore:
                 (shard_id, after_offset),
             ).fetchall()
 
-        return [
-            ReplicationEvent.model_validate_json(row[0])
-            for row in rows
-        ]
+        return [ReplicationEvent.model_validate_json(row[0]) for row in rows]
 
     def get_last_applied_offset(self) -> int:
         """Return this replica's persisted synchronization checkpoint."""
@@ -370,6 +408,7 @@ class SQLiteRecordStore:
                         (event.table_name, event.partition_key),
                     )
 
+                self._store_record_state(connection, event)
                 connection.execute(
                     """
                     INSERT INTO applied_replication_events (
@@ -433,9 +472,7 @@ class SQLiteRecordStore:
                 )
 
                 if cursor.rowcount == 0:
-                    raise RecordAlreadyExistsError(
-                        "The record already exists."
-                    )
+                    raise RecordAlreadyExistsError("The record already exists.")
 
                 offset = self._allocate_next_offset(connection)
                 version = self._next_record_version(
@@ -456,6 +493,7 @@ class SQLiteRecordStore:
                 )
 
                 self._insert_event(connection, event)
+                self._store_record_state(connection, event)
                 connection.commit()
 
             except Exception:
@@ -491,6 +529,49 @@ class SQLiteRecordStore:
             tableName=table_name,
             partitionKey=partition_key,
             value=json.loads(row[0]),
+        )
+
+    def read_versioned(
+        self,
+        table_name: str,
+        partition_key: str,
+    ) -> ReplicaRecordState:
+        """Return the latest version, including a deletion tombstone."""
+        with closing(self._connect()) as connection:
+            state_row = connection.execute(
+                """
+                SELECT version, deleted, value_json
+                FROM record_states
+                WHERE table_name = ? AND partition_key = ?
+                """,
+                (table_name, partition_key),
+            ).fetchone()
+
+            if state_row is not None:
+                version, deleted, value_json = state_row
+                return ReplicaRecordState(
+                    tableName=table_name,
+                    partitionKey=partition_key,
+                    version=version,
+                    deleted=bool(deleted),
+                    value=json.loads(value_json) if value_json is not None else None,
+                )
+
+            legacy_row = connection.execute(
+                """
+                SELECT value_json
+                FROM records
+                WHERE table_name = ? AND partition_key = ?
+                """,
+                (table_name, partition_key),
+            ).fetchone()
+
+        return ReplicaRecordState(
+            tableName=table_name,
+            partitionKey=partition_key,
+            version=0,
+            deleted=False,
+            value=json.loads(legacy_row[0]) if legacy_row is not None else None,
         )
 
     def exists(
@@ -553,6 +634,7 @@ class SQLiteRecordStore:
                 )
 
                 self._insert_event(connection, event)
+                self._store_record_state(connection, event)
                 connection.commit()
 
             except Exception:
@@ -560,6 +642,7 @@ class SQLiteRecordStore:
                 raise
 
         return True
+
     def get_next_offset(self, shard_id: str) -> int:
         """Atomically allocate the next offset for a logical shard."""
 

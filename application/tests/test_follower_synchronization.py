@@ -76,6 +76,9 @@ def test_synchronize_once_applies_events_in_order(tmp_path):
     assert applied == 2
     assert store.get_last_applied_offset() == 2
     assert store.read("Users", "user-1") is None
+    assert store.read_versioned("Users", "user-1").version == 2
+    assert store.read_versioned("Users", "user-1").deleted is True
+    assert store.read_versioned("Users", "user-1").value is None
 
 
 def test_synchronizer_resumes_from_persisted_offset(tmp_path):
@@ -174,6 +177,7 @@ def test_synchronizer_retries_after_leader_unavailability(
     async def wait_for_catch_up():
         task = asyncio.create_task(synchronizer.run_forever())
         try:
+
             async def wait_until_applied():
                 while store.get_last_applied_offset() < 2:
                     await asyncio.sleep(0.005)

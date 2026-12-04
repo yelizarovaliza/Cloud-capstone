@@ -9,10 +9,10 @@ from app.services.shard_registry import (
     DuplicateLeaderError,
     DuplicateReplicaIdError,
     DuplicateShardAddressError,
+    ReplicaGroupFullError,
     ReplicaRoleConflictError,
     shard_registry,
 )
-
 
 router = APIRouter(
     prefix="/v1/internal/shards",
@@ -31,7 +31,7 @@ router = APIRouter(
             "description": "Shard registration refreshed",
         },
         400: {"description": "Invalid registration request"},
-        409: {"description": "Shard address already belongs to another Shard"},
+        409: {"description": "Shard registration conflict"},
     },
 )
 def register_shard(
@@ -46,11 +46,12 @@ def register_shard(
         DuplicateShardAddressError,
         DuplicateReplicaIdError,
         DuplicateLeaderError,
+        ReplicaGroupFullError,
         ReplicaRoleConflictError,
     ) as exc:
         return problem_response(
             status_code=status.HTTP_409_CONFLICT,
-            title="Shard address conflict",
+            title="Shard registration conflict",
             detail=str(exc),
         )
 

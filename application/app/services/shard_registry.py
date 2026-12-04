@@ -1,6 +1,6 @@
-
 from threading import RLock
 
+from app.core.replication import REPLICATION_FACTOR
 from app.schemas.shard import ShardRegistration
 
 
@@ -18,6 +18,10 @@ class DuplicateLeaderError(Exception):
 
 class ReplicaRoleConflictError(Exception):
     """Raised when an existing replica attempts to change its role."""
+
+
+class ReplicaGroupFullError(Exception):
+    """Raised when a replica group exceeds its configured replication factor."""
 
 
 class ShardRegistry:
@@ -58,12 +62,9 @@ class ShardRegistry:
                             f"in shard '{existing_shard_id}'."
                         )
 
-                    if (
-                        existing_url == base_url
-                        and (
-                            existing_shard_id != shard_id
-                            or existing_replica.replica_id != replica_id
-                        )
+                    if existing_url == base_url and (
+                        existing_shard_id != shard_id
+                        or existing_replica.replica_id != replica_id
                     ):
                         raise DuplicateShardAddressError(
                             f"Address '{base_url}' is already registered."
@@ -82,11 +83,18 @@ class ShardRegistry:
                 self._shards[shard_id][replica_id] = normalized
                 return False, normalized
 
-            if registration.role == "leader":
-                if any(replica.role == "leader" for replica in replicas.values()):
-                    raise DuplicateLeaderError(
-                        f"Shard group '{shard_id}' already has a Leader."
-                    )
+            if registration.role == "leader" and any(
+                replica.role == "leader" for replica in replicas.values()
+            ):
+                raise DuplicateLeaderError(
+                    f"Shard group '{shard_id}' already has a Leader."
+                )
+
+            if len(replicas) >= REPLICATION_FACTOR:
+                raise ReplicaGroupFullError(
+                    f"Shard group '{shard_id}' already has "
+                    f"{REPLICATION_FACTOR} replicas."
+                )
 
             if shard_id not in self._shards:
                 self._shards[shard_id] = {}
@@ -127,8 +135,6 @@ class ShardRegistry:
                         break
 
             return leaders
-
-    
 
     def clear(self) -> None:
         """Remove all registered replicas."""

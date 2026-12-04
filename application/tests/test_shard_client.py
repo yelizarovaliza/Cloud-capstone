@@ -1,10 +1,10 @@
 import httpx
 import pytest
 
-from app.services.record_errors import ShardUnavailableError
-from app.services.shard_client import ShardHttpClient
 from app.schemas.shard import ShardRegistration
+from app.services.record_errors import ShardUnavailableError
 from app.services.routing_record_backend import RoutingRecordBackend
+from app.services.shard_client import ShardHttpClient
 from app.services.shard_registry import ShardRegistry
 from app.services.shard_router import ShardRouter
 
@@ -51,6 +51,38 @@ def test_unavailable_responsible_shard_has_no_fallback():
             baseUrl="http://127.0.0.1:8002",
         )
     )
+    registry.register(
+        ShardRegistration(
+            shardId="shard-1",
+            replicaId="replica-1-follower-1",
+            role="follower",
+            baseUrl="http://127.0.0.1:8005",
+        )
+    )
+    registry.register(
+        ShardRegistration(
+            shardId="shard-1",
+            replicaId="replica-1-follower-2",
+            role="follower",
+            baseUrl="http://127.0.0.1:8006",
+        )
+    )
+    registry.register(
+        ShardRegistration(
+            shardId="shard-2",
+            replicaId="replica-2-follower-1",
+            role="follower",
+            baseUrl="http://127.0.0.1:8003",
+        )
+    )
+    registry.register(
+        ShardRegistration(
+            shardId="shard-2",
+            replicaId="replica-2-follower-2",
+            role="follower",
+            baseUrl="http://127.0.0.1:8004",
+        )
+    )
 
     router = ShardRouter(registry)
     registration = router.resolve("Users", "user-1")
@@ -66,8 +98,12 @@ def test_unavailable_responsible_shard_has_no_fallback():
     with pytest.raises(ShardUnavailableError):
         backend.read("Users", "user-1")
 
-    assert len(requested_urls) == 1
-    assert requested_urls[0].startswith(str(registration.base_url).rstrip("/"))
+    assert len(requested_urls) == 3
+    requested_bases = {url.split("/v1/", 1)[0] for url in requested_urls}
+    assert requested_bases == {
+        str(replica.base_url).rstrip("/")
+        for replica in registry.get_replicas(registration.shard_id)
+    }
 
 
 def test_connection_error_raises_shard_unavailable():

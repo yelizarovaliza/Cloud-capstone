@@ -204,6 +204,21 @@ paths:
         '503':
           $ref: '#/components/responses/Problem'
 
+  /v1/internal/tables/{tableName}/records/{partitionKey}/state:
+    parameters:
+      - $ref: '#/components/parameters/TableName'
+      - $ref: '#/components/parameters/PartitionKey'
+    get:
+      operationId: shardReadVersionedRecordState
+      summary: Read the versioned record state from a replica
+      responses:
+        '200':
+          description: Versioned live, deleted, or never-seen record state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplicaRecordState'
+
   /v1/internal/replication/events:
     get:
       operationId: getReplicationEvents
@@ -309,6 +324,30 @@ components:
         value:
           type: object
           additionalProperties: true
+    ReplicaRecordState:
+      type: object
+      additionalProperties: false
+      required:
+        - tableName
+        - partitionKey
+        - version
+        - deleted
+        - value
+      properties:
+        tableName:
+          type: string
+        partitionKey:
+          type: string
+        version:
+          type: integer
+          minimum: 0
+        deleted:
+          type: boolean
+        value:
+          anyOf:
+            - type: object
+              additionalProperties: true
+            - type: 'null'
     ReplicationEvent:
       type: object
       additionalProperties: false

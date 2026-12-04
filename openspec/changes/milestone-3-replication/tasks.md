@@ -53,11 +53,11 @@
 
 ## 7. Quorum Reads
 
-- [ ] 7.1 Query all three replicas in parallel (R=3).
-- [ ] 7.2 Return versioned record states from replicas.
-- [ ] 7.3 Select the newest version at the Coordinator.
-- [ ] 7.4 Handle tombstones and deleted records correctly.
-- [ ] 7.5 Return an availability error if the required read quorum is unavailable.
+- [x] 7.1 Query all three replicas in parallel (R=3).
+- [x] 7.2 Return versioned record states from replicas.
+- [x] 7.3 Select the newest version at the Coordinator.
+- [x] 7.4 Handle tombstones and deleted records correctly.
+- [x] 7.5 Return an availability error if the required read quorum is unavailable.
 
 ## 8. Automated Testing
 
@@ -68,10 +68,10 @@
 - [ ] 8.5 Test follower synchronization.
 - [ ] 8.6 Test duplicate event delivery.
 - [ ] 8.7 Test follower restart and offset recovery.
-- [ ] 8.8 Test quorum version selection.
-- [ ] 8.9 Test tombstone propagation.
-- [ ] 8.10 Test Leader and Follower failures.
-- [ ] 8.11 Run the complete existing and new test suites.
+- [x] 8.8 Test quorum version selection.
+- [x] 8.9 Test tombstone propagation.
+- [x] 8.10 Test Leader and Follower failures.
+- [x] 8.11 Run the complete existing and new test suites.
 
 ## 9. Benchmarking
 

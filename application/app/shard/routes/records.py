@@ -2,7 +2,11 @@ from fastapi import APIRouter, Path, Request, Response, status
 
 from app.api.routes.tables import problem_response
 from app.schemas.record import RecordInput
-from app.schemas.record_response import ExistsResult, Record
+from app.schemas.record_response import (
+    ExistsResult,
+    Record,
+    ReplicaRecordState,
+)
 from app.schemas.table import TABLE_NAME_PATTERN
 from app.services.record_errors import RecordAlreadyExistsError
 
@@ -96,6 +100,34 @@ def read_record(
         )
 
     return record
+
+
+@router.get(
+    "/{tableName}/records/{partitionKey}/state",
+    response_model=ReplicaRecordState,
+    response_model_by_alias=True,
+    responses={
+        400: {"description": "Invalid request"},
+    },
+)
+def read_record_state(
+    request: Request,
+    tableName: str = Path(
+        alias="tableName",
+        min_length=1,
+        max_length=128,
+        pattern=TABLE_NAME_PATTERN,
+    ),
+    partitionKey: str = Path(
+        alias="partitionKey",
+        min_length=1,
+        max_length=1024,
+    ),
+):
+    return request.app.state.record_store.read_versioned(
+        tableName,
+        partitionKey,
+    )
 
 
 @router.get(

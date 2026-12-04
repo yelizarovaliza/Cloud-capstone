@@ -182,9 +182,9 @@ def test_registration_endpoint_is_in_runtime_openapi(client):
     assert "400" in operation["responses"]
     assert "409" in operation["responses"]
 
-    replicas_operation = schema["paths"][
-        "/v1/internal/shards/{shard_id}/replicas"
-    ]["get"]
+    replicas_operation = schema["paths"]["/v1/internal/shards/{shard_id}/replicas"][
+        "get"
+    ]
     assert "200" in replicas_operation["responses"]
     assert "404" in replicas_operation["responses"]
 
@@ -209,6 +209,23 @@ def test_get_replicas_returns_all_replicas_of_shard_group(client):
         "follower",
     }
     assert all(replica["shardId"] == "shard-1" for replica in replicas)
+
+
+def test_registration_rejects_more_than_three_replicas(client):
+    register_replica(client, "shard-1", "replica-1", "leader", 8001)
+    register_replica(client, "shard-1", "replica-2", "follower", 8002)
+    register_replica(client, "shard-1", "replica-3", "follower", 8003)
+
+    response = register_replica(
+        client,
+        "shard-1",
+        "replica-4",
+        "follower",
+        8004,
+    )
+
+    assert response.status_code == 409
+    assert len(shard_registry.get_replicas("shard-1")) == 3
 
 
 def test_get_replicas_returns_404_for_unknown_shard_group(client):

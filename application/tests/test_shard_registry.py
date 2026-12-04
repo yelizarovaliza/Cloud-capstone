@@ -1,4 +1,3 @@
-
 import pytest
 
 from app.schemas.shard import ShardRegistration
@@ -6,8 +5,9 @@ from app.services.shard_registry import (
     DuplicateLeaderError,
     DuplicateReplicaIdError,
     DuplicateShardAddressError,
+    ReplicaGroupFullError,
     ReplicaRoleConflictError,
-    ShardRegistry, 
+    ShardRegistry,
 )
 
 
@@ -73,16 +73,38 @@ def test_register_three_replicas_in_one_group(registry):
     }
 
 
+def test_replica_group_rejects_more_than_replication_factor(registry):
+    for replica_id, role, port in [
+        ("replica-1", "leader", 8001),
+        ("replica-2", "follower", 8002),
+        ("replica-3", "follower", 8003),
+    ]:
+        registry.register(
+            make_registration(
+                "shard-1",
+                replica_id,
+                role,
+                f"http://127.0.0.1:{port}",
+            )
+        )
+
+    with pytest.raises(ReplicaGroupFullError):
+        registry.register(
+            make_registration(
+                "shard-1",
+                "replica-4",
+                "follower",
+                "http://127.0.0.1:8004",
+            )
+        )
+
+
 def test_get_returns_leader(registry):
     registry.register(
-        make_registration(
-            "shard-1", "replica-1", "leader", "http://127.0.0.1:8001"
-        )
+        make_registration("shard-1", "replica-1", "leader", "http://127.0.0.1:8001")
     )
     registry.register(
-        make_registration(
-            "shard-1", "replica-2", "follower", "http://127.0.0.1:8002"
-        )
+        make_registration("shard-1", "replica-2", "follower", "http://127.0.0.1:8002")
     )
 
     assert registry.get("shard-1").replica_id == "replica-1"
@@ -115,24 +137,18 @@ def test_get_all_returns_one_leader_per_group(registry):
 
 def test_second_leader_is_rejected(registry):
     registry.register(
-        make_registration(
-            "shard-1", "replica-1", "leader", "http://127.0.0.1:8001"
-        )
+        make_registration("shard-1", "replica-1", "leader", "http://127.0.0.1:8001")
     )
 
     with pytest.raises(DuplicateLeaderError):
         registry.register(
-            make_registration(
-                "shard-1", "replica-2", "leader", "http://127.0.0.1:8002"
-            )
+            make_registration("shard-1", "replica-2", "leader", "http://127.0.0.1:8002")
         )
 
 
 def test_same_address_cannot_be_used_by_different_replicas(registry):
     registry.register(
-        make_registration(
-            "shard-1", "replica-1", "leader", "http://127.0.0.1:8001"
-        )
+        make_registration("shard-1", "replica-1", "leader", "http://127.0.0.1:8001")
     )
 
     with pytest.raises(DuplicateShardAddressError):
@@ -145,23 +161,17 @@ def test_same_address_cannot_be_used_by_different_replicas(registry):
 
 def test_replica_id_cannot_be_reused_in_another_group(registry):
     registry.register(
-        make_registration(
-            "shard-1", "replica-1", "leader", "http://127.0.0.1:8001"
-        )
+        make_registration("shard-1", "replica-1", "leader", "http://127.0.0.1:8001")
     )
 
     with pytest.raises(DuplicateReplicaIdError):
         registry.register(
-            make_registration(
-                "shard-2", "replica-1", "leader", "http://127.0.0.1:8002"
-            )
+            make_registration("shard-2", "replica-1", "leader", "http://127.0.0.1:8002")
         )
 
 
 def test_repeated_registration_refreshes_replica(registry):
-    first = make_registration(
-        "shard-1", "replica-1", "leader", "http://127.0.0.1:8001"
-    )
+    first = make_registration("shard-1", "replica-1", "leader", "http://127.0.0.1:8001")
     updated = make_registration(
         "shard-1", "replica-1", "leader", "http://127.0.0.1:8011"
     )
@@ -182,15 +192,12 @@ def test_get_unknown_shard_returns_none(registry):
 
 def test_clear_removes_all_replicas(registry):
     registry.register(
-        make_registration(
-            "shard-1", "replica-1", "leader", "http://127.0.0.1:8001"
-        )
+        make_registration("shard-1", "replica-1", "leader", "http://127.0.0.1:8001")
     )
     registry.register(
-        make_registration(
-            "shard-1", "replica-2", "follower", "http://127.0.0.1:8002"
-        )
+        make_registration("shard-1", "replica-2", "follower", "http://127.0.0.1:8002")
     )
+
 
 def test_leader_cannot_change_to_follower(registry):
     registry.register(

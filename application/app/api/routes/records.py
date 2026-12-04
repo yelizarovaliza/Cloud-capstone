@@ -3,13 +3,13 @@ from fastapi import APIRouter, Path, Response, status
 from app.api.routes.tables import problem_response
 from app.schemas.record import RecordInput
 from app.schemas.record_response import ExistsResult, Record
+from app.schemas.table import TABLE_NAME_PATTERN
 from app.services.record_service import (
+    RecordAlreadyExistsError,
     ShardUnavailableError,
     record_service,
 )
-from app.schemas.table import TABLE_NAME_PATTERN
 from app.services.table_registry import table_registry
-from app.services.record_service import RecordAlreadyExistsError
 
 
 def table_registry_contains(table_name: str) -> bool:
@@ -98,7 +98,9 @@ def read_record(
         record = record_service.read(tableName, partitionKey)
     except ShardUnavailableError:
         return problem_response(
-            503, "Shard unavailable", "No responsible Shard is available."
+            503,
+            "Shard unavailable",
+            "The required read quorum is unavailable.",
         )
 
     if record is None:
@@ -141,7 +143,9 @@ def exists_record(
         exists = record_service.exists(tableName, partitionKey)
     except ShardUnavailableError:
         return problem_response(
-            503, "Shard unavailable", "No responsible Shard is available."
+            503,
+            "Shard unavailable",
+            "The required read quorum is unavailable.",
         )
 
     return ExistsResult(

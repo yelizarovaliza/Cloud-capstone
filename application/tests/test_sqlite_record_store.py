@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.schemas.record_response import Record
+from app.schemas.record_response import Record, ReplicaRecordState
 from app.schemas.replication_event import ReplicationEvent
 from app.services.record_errors import RecordAlreadyExistsError
 from app.storage.sqlite_record_store import (
@@ -83,6 +83,13 @@ def test_create_rolls_back_record_when_event_append_fails(store, monkeypatch):
 
     assert store.read("Users", "user-atomic") is None
     assert store.get_events("shard-1") == []
+    assert store.read_versioned("Users", "user-atomic") == ReplicaRecordState(
+        tableName="Users",
+        partitionKey="user-atomic",
+        version=0,
+        deleted=False,
+        value=None,
+    )
 
 
 def test_delete_rolls_back_record_when_event_append_fails(store, monkeypatch):
@@ -103,6 +110,13 @@ def test_delete_rolls_back_record_when_event_append_fails(store, monkeypatch):
         value={"name": "Alice"},
     )
     assert store.get_events("shard-1") == original_events
+    assert store.read_versioned("Users", "user-atomic") == ReplicaRecordState(
+        tableName="Users",
+        partitionKey="user-atomic",
+        version=1,
+        deleted=False,
+        value={"name": "Alice"},
+    )
 
 
 def test_create_and_delete_append_replication_events(store):
@@ -116,6 +130,13 @@ def test_create_and_delete_append_replication_events(store):
     assert [event.offset for event in events] == [1, 2]
     assert [event.version for event in events] == [1, 2]
     assert events[1].value is None
+    assert store.read_versioned("Users", "user-1") == ReplicaRecordState(
+        tableName="Users",
+        partitionKey="user-1",
+        version=2,
+        deleted=True,
+        value=None,
+    )
 
 
 def test_data_survives_database_reopen(tmp_path):
@@ -132,6 +153,7 @@ def test_data_survives_database_reopen(tmp_path):
 
     assert record is not None
     assert record.value == {"name": "Alice"}
+
 
 def make_event(
     shard_id: str,
@@ -267,6 +289,13 @@ def test_apply_event_updates_record_and_checkpoint_atomically(store):
     assert store.apply_replication_event(event) is True
     assert store.read("Users", "user-1").value == {"name": "User 1"}
     assert store.get_last_applied_offset() == 1
+    assert store.read_versioned("Users", "user-1") == ReplicaRecordState(
+        tableName="Users",
+        partitionKey="user-1",
+        version=1,
+        deleted=False,
+        value={"name": "User 1"},
+    )
 
 
 def test_duplicate_event_is_not_applied_twice(store):
@@ -333,6 +362,7 @@ def test_failed_event_application_does_not_advance_offset(store):
         store.apply_replication_event(make_event("shard-1", 1))
 
     assert store.get_last_applied_offset() == 0
+
 
 def test_record_version_increases_after_delete_and_recreate(store):
     store.create("Users", "user-1", {"name": "Alice"})

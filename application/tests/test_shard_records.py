@@ -43,6 +43,7 @@ def client(tmp_path, monkeypatch, request):
         fake_register,
     )
     if role == "follower":
+
         async def wait_for_shutdown(self):
             await asyncio.Event().wait()
 
@@ -100,6 +101,45 @@ def test_internal_crud_flow(client):
 
     assert response.status_code == 200
     assert response.json()["exists"] is False
+    state_response = client.get(f"{url}/state")
+    assert state_response.status_code == 200
+    assert state_response.json() == {
+        "tableName": "Users",
+        "partitionKey": "user-1",
+        "version": 2,
+        "deleted": True,
+        "value": None,
+    }
+
+
+def test_internal_versioned_state_returns_version_for_live_and_missing_records(
+    client,
+):
+    url = "/v1/internal/tables/Users/records/user-1/state"
+
+    missing_response = client.get(url)
+    assert missing_response.status_code == 200
+    assert missing_response.json() == {
+        "tableName": "Users",
+        "partitionKey": "user-1",
+        "version": 0,
+        "deleted": False,
+        "value": None,
+    }
+
+    client.post(
+        "/v1/internal/tables/Users/records/user-1",
+        json={"value": {"name": "Alice"}},
+    )
+    live_response = client.get(url)
+    assert live_response.status_code == 200
+    assert live_response.json() == {
+        "tableName": "Users",
+        "partitionKey": "user-1",
+        "version": 1,
+        "deleted": False,
+        "value": {"name": "Alice"},
+    }
 
 
 def test_create_duplicate_returns_409(client):
@@ -187,14 +227,28 @@ def test_follower_does_not_serve_replication_events(client):
 def test_replication_endpoint_is_in_runtime_openapi(client):
     schema = client.get("/openapi.json").json()
 
+    state_path = "/v1/internal/tables/{tableName}/records/{partitionKey}/state"
+    assert state_path in schema["paths"]
+    state_operation = schema["paths"][state_path]["get"]
+    assert "200" in state_operation["responses"]
+    assert (
+        state_operation["responses"]["200"]["content"]["application/json"]["schema"][
+            "$ref"
+        ]
+        == "#/components/schemas/ReplicaRecordState"
+    )
+
     operation = schema["paths"]["/v1/internal/replication/events"]["get"]
 
     assert "200" in operation["responses"]
     assert "403" in operation["responses"]
     assert any(
-        parameter["name"] == "afterOffset"
-        and parameter["in"] == "query"
+        parameter["name"] == "afterOffset" and parameter["in"] == "query"
         for parameter in operation["parameters"]
+    )
+    assert (
+        "/v1/internal/tables/{tableName}/records/{partitionKey}/state"
+        in schema["paths"]
     )
 
 

@@ -1,8 +1,13 @@
 from urllib.parse import quote
 
 import httpx
+from pydantic import ValidationError
 
-from app.schemas.record_response import ExistsResult, Record
+from app.schemas.record_response import (
+    ExistsResult,
+    Record,
+    ReplicaRecordState,
+)
 from app.services.record_errors import (
     RecordAlreadyExistsError,
     ShardUnavailableError,
@@ -103,6 +108,30 @@ class ShardHttpClient:
 
         response.raise_for_status()
         return Record.model_validate(response.json())
+
+    def read_versioned(
+        self,
+        base_url: str,
+        table_name: str,
+        partition_key: str,
+    ) -> ReplicaRecordState:
+        response = self._request(
+            "GET",
+            self._record_path(
+                base_url,
+                table_name,
+                partition_key,
+            )
+            + "/state",
+        )
+
+        try:
+            response.raise_for_status()
+            return ReplicaRecordState.model_validate(response.json())
+        except (httpx.HTTPStatusError, ValueError, ValidationError) as exc:
+            raise ShardUnavailableError(
+                "A replica returned an invalid read response."
+            ) from exc
 
     def exists(
         self,

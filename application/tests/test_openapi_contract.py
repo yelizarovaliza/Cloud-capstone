@@ -1,7 +1,8 @@
-from app.main import app
 from pathlib import Path
 
 import yaml
+
+from app.main import app
 
 
 def parameter_name(parameter, components=None):

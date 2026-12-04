@@ -1,6 +1,9 @@
+from concurrent.futures import ThreadPoolExecutor
 from typing import Protocol
 
-from app.schemas.record_response import Record
+from app.core.replication import READ_QUORUM, REPLICATION_FACTOR
+from app.schemas.record_response import Record, ReplicaRecordState
+from app.schemas.shard import ShardRegistration
 from app.services.record_errors import ShardUnavailableError
 from app.services.shard_client import ShardHttpClient
 from app.services.shard_registry import shard_registry
@@ -25,6 +28,13 @@ class ShardClientProtocol(Protocol):
         table_name: str,
         partition_key: str,
     ) -> Record | None: ...
+
+    def read_versioned(
+        self,
+        base_url: str,
+        table_name: str,
+        partition_key: str,
+    ) -> ReplicaRecordState: ...
 
     def exists(
         self,
@@ -63,6 +73,24 @@ class RoutingRecordBackend:
 
         return str(registration.base_url).rstrip("/")
 
+    def _resolve_replicas(
+        self,
+        table_name: str,
+        partition_key: str,
+    ) -> list[ShardRegistration]:
+        try:
+            leader = self.router.resolve(table_name, partition_key)
+        except NoRegisteredShardsError as exc:
+            raise ShardUnavailableError("No responsible Shard is registered.") from exc
+
+        replicas = self.router.registry.get_replicas(leader.shard_id)
+        if len(replicas) != REPLICATION_FACTOR:
+            raise ShardUnavailableError(
+                f"Shard group '{leader.shard_id}' must have exactly "
+                f"{REPLICATION_FACTOR} registered replicas."
+            )
+        return replicas
+
     def create(
         self,
         table_name: str,
@@ -83,12 +111,57 @@ class RoutingRecordBackend:
         table_name: str,
         partition_key: str,
     ) -> Record | None:
-        base_url = self._resolve(table_name, partition_key)
+        replicas = self._resolve_replicas(table_name, partition_key)
 
-        return self.client.read(
-            base_url,
-            table_name,
-            partition_key,
+        with ThreadPoolExecutor(max_workers=READ_QUORUM) as executor:
+            futures = [
+                executor.submit(
+                    self.client.read_versioned,
+                    str(replica.base_url).rstrip("/"),
+                    table_name,
+                    partition_key,
+                )
+                for replica in replicas
+            ]
+
+            states: list[ReplicaRecordState] = []
+            unavailable = False
+            for future in futures:
+                try:
+                    state = future.result()
+                except ShardUnavailableError:
+                    unavailable = True
+                    continue
+
+                if (
+                    state.table_name != table_name
+                    or state.partition_key != partition_key
+                ):
+                    unavailable = True
+                    continue
+                states.append(state)
+
+        if unavailable or len(states) != READ_QUORUM:
+            raise ShardUnavailableError("The required read quorum is unavailable.")
+
+        newest_version = max(state.version for state in states)
+        newest_states = [state for state in states if state.version == newest_version]
+        latest = newest_states[0]
+        if any(
+            state.deleted != latest.deleted or state.value != latest.value
+            for state in newest_states[1:]
+        ):
+            raise ShardUnavailableError(
+                "Replicas returned conflicting states for the newest version."
+            )
+
+        if latest.deleted or latest.value is None:
+            return None
+
+        return Record(
+            tableName=latest.table_name,
+            partitionKey=latest.partition_key,
+            value=latest.value,
         )
 
     def exists(
@@ -96,13 +169,7 @@ class RoutingRecordBackend:
         table_name: str,
         partition_key: str,
     ) -> bool:
-        base_url = self._resolve(table_name, partition_key)
-
-        return self.client.exists(
-            base_url,
-            table_name,
-            partition_key,
-        )
+        return self.read(table_name, partition_key) is not None
 
     def delete(
         self,
