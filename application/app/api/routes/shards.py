@@ -1,0 +1,87 @@
+from fastapi import APIRouter, Response, status
+
+from app.api.routes.tables import problem_response
+from app.schemas.shard import (
+    ShardRegistration,
+    ShardRegistrationResult,
+)
+from app.services.shard_registry import (
+    DuplicateLeaderError,
+    DuplicateReplicaIdError,
+    DuplicateShardAddressError,
+    ReplicaGroupFullError,
+    ReplicaRoleConflictError,
+    shard_registry,
+)
+
+router = APIRouter(
+    prefix="/v1/internal/shards",
+    tags=["Shard Registry"],
+)
+
+
+@router.post(
+    "/register",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ShardRegistrationResult,
+    response_model_by_alias=True,
+    responses={
+        200: {
+            "model": ShardRegistrationResult,
+            "description": "Shard registration refreshed",
+        },
+        400: {"description": "Invalid registration request"},
+        409: {"description": "Shard registration conflict"},
+    },
+)
+def register_shard(
+    payload: ShardRegistration,
+    response: Response,
+):
+    """Register a new Shard or refresh an existing registration."""
+
+    try:
+        created, registration = shard_registry.register(payload)
+    except (
+        DuplicateShardAddressError,
+        DuplicateReplicaIdError,
+        DuplicateLeaderError,
+        ReplicaGroupFullError,
+        ReplicaRoleConflictError,
+    ) as exc:
+        return problem_response(
+            status_code=status.HTTP_409_CONFLICT,
+            title="Shard registration conflict",
+            detail=str(exc),
+        )
+
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+
+    return ShardRegistrationResult(
+        shardId=registration.shard_id,
+        registered=True,
+        virtualNodeCount=128,
+    )
+
+
+@router.get(
+    "/{shard_id}/replicas",
+    response_model=list[ShardRegistration],
+    response_model_by_alias=True,
+    responses={
+        404: {"description": "Shard group not found"},
+    },
+)
+def get_shard_replicas(shard_id: str):
+    """Return all registered replicas of a logical shard group."""
+
+    replicas = shard_registry.get_replicas(shard_id)
+
+    if not replicas:
+        return problem_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="Shard group not found",
+            detail=f"Shard group '{shard_id}' is not registered.",
+        )
+
+    return replicas

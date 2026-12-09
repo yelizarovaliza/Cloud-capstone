@@ -1,0 +1,490 @@
+openapi: 3.1.0
+info:
+  title: Cloud Capstone Distributed Key-Value API
+  version: 0.2.0
+  description: REST API contract for the implemented Milestone 3 distributed key-value store, including replica registration, replication, and quorum reads.
+servers:
+  - url: https://coordinator.example.invalid
+    description: Placeholder public Coordinator URL
+paths:
+  /v1/tables:
+    post:
+      operationId: registerTable
+      summary: Register a table definition
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TableDefinition"
+      responses:
+        "201":
+          description: Table registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TableDefinition"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+  /v1/tables/{tableName}:
+    parameters:
+      - $ref: "#/components/parameters/TableName"
+    get:
+      operationId: getTable
+      summary: Retrieve a table definition
+      responses:
+        "200":
+          description: Table definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TableDefinition"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /v1/tables/{tableName}/records/{partitionKey}:
+    parameters:
+      - $ref: "#/components/parameters/TableName"
+      - $ref: "#/components/parameters/PartitionKey"
+    post:
+      operationId: createRecord
+      summary: Create a record
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordInput"
+      responses:
+        "201":
+          description: Record created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Record"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+    get:
+      operationId: readRecord
+      summary: Read a record
+      responses:
+        "200":
+          description: Record found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Record"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteRecord
+      summary: Delete a record
+      responses:
+        "204":
+          description: Record deleted
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /v1/tables/{tableName}/records/{partitionKey}/exists:
+    parameters:
+      - $ref: "#/components/parameters/TableName"
+      - $ref: "#/components/parameters/PartitionKey"
+    get:
+      operationId: existsRecord
+      summary: Check whether a record exists
+      responses:
+        "200":
+          description: Existence result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExistsResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /v1/internal/shards/register:
+    post:
+      operationId: registerShard
+      summary: Register or refresh a Shard
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShardRegistration"
+      responses:
+        "200":
+          description: Registration refreshed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShardRegistrationResult"
+        "201":
+          description: Shard registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShardRegistrationResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+  /v1/internal/shards/{shard_id}/replicas:
+    parameters:
+      - name: shard_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getShardReplicas
+      summary: Retrieve all replicas registered for a shard group
+      responses:
+        "200":
+          description: Registered replicas in the shard group
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ShardRegistration"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /v1/internal/tables/{tableName}/records/{partitionKey}:
+    parameters:
+      - $ref: '#/components/parameters/TableName'
+      - $ref: '#/components/parameters/PartitionKey'
+    post:
+      operationId: shardCreateRecord
+      summary: Create a record on the Shard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordInput'
+      responses:
+        '201':
+          description: Record created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    get:
+      operationId: shardReadRecord
+      summary: Read a record from the Shard
+      responses:
+        '200':
+          description: Record found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: shardDeleteRecord
+      summary: Delete a record from the Shard
+      responses:
+        '204':
+          description: Record deleted
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+
+  /v1/internal/tables/{tableName}/records/{partitionKey}/state:
+    parameters:
+      - $ref: '#/components/parameters/TableName'
+      - $ref: '#/components/parameters/PartitionKey'
+    get:
+      operationId: shardReadVersionedRecordState
+      summary: Read the versioned record state from a replica
+      responses:
+        '200':
+          description: Versioned live, deleted, or never-seen record state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplicaRecordState'
+
+  /v1/internal/replication/events:
+    get:
+      operationId: getReplicationEvents
+      summary: Retrieve ordered events from a Leader
+      parameters:
+        - name: afterOffset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Replication events in ascending offset order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReplicationEvent'
+        '403':
+          $ref: '#/components/responses/Problem'
+
+  /v1/internal/tables/{tableName}/records/{partitionKey}/exists:
+    parameters:
+      - $ref: '#/components/parameters/TableName'
+      - $ref: '#/components/parameters/PartitionKey'
+    get:
+      operationId: shardExistsRecord
+      summary: Check record existence on the Shard
+      responses:
+        '200':
+          description: Existence result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExistsResult'
+        '503':
+          $ref: '#/components/responses/Problem'
+components:
+  parameters:
+    TableName:
+      name: tableName
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
+    PartitionKey:
+      name: partitionKey
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 1024
+  schemas:
+    TableDefinition:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - primaryKey
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        primaryKey:
+          type: string
+          enum:
+            - partitionKey
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+        description:
+          type: string
+    RecordInput:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+      properties:
+        value:
+          type: object
+          additionalProperties: true
+    Record:
+      type: object
+      additionalProperties: false
+      required:
+        - tableName
+        - partitionKey
+        - value
+      properties:
+        tableName:
+          type: string
+        partitionKey:
+          type: string
+        value:
+          type: object
+          additionalProperties: true
+    ReplicaRecordState:
+      type: object
+      additionalProperties: false
+      required:
+        - tableName
+        - partitionKey
+        - version
+        - deleted
+        - value
+      properties:
+        tableName:
+          type: string
+        partitionKey:
+          type: string
+        version:
+          type: integer
+          minimum: 0
+        deleted:
+          type: boolean
+        value:
+          anyOf:
+            - type: object
+              additionalProperties: true
+            - type: 'null'
+    ReplicationEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - shardId
+        - eventId
+        - offset
+        - tableName
+        - partitionKey
+        - operation
+        - version
+        - value
+      properties:
+        shardId:
+          type: string
+        eventId:
+          type: string
+          format: uuid
+        offset:
+          type: integer
+          minimum: 1
+        tableName:
+          type: string
+        partitionKey:
+          type: string
+        operation:
+          type: string
+          enum:
+            - CREATE
+            - DELETE
+        version:
+          type: integer
+          minimum: 1
+        value:
+          anyOf:
+            - type: object
+              additionalProperties: true
+            - type: 'null'
+    ExistsResult:
+      type: object
+      additionalProperties: false
+      required:
+        - tableName
+        - partitionKey
+        - exists
+      properties:
+        tableName:
+          type: string
+        partitionKey:
+          type: string
+        exists:
+          type: boolean
+    ShardRegistration:
+      type: object
+      additionalProperties: false
+      required:
+        - shardId
+        - replicaId
+        - role
+        - baseUrl
+      properties:
+        shardId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        replicaId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        role:
+          type: string
+          enum:
+            - leader
+            - follower
+        baseUrl:
+          type: string
+          format: uri
+    ShardRegistrationResult:
+      type: object
+      additionalProperties: false
+      required:
+        - shardId
+        - registered
+        - virtualNodeCount
+      properties:
+        shardId:
+          type: string
+        registered:
+          type: boolean
+        virtualNodeCount:
+          type: integer
+          minimum: 128
+          maximum: 128
+    Problem:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+  responses:
+    Problem:
+      description: A structured API error
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
