@@ -67,9 +67,11 @@ Prometheus will collect the application metrics used by the dashboard.
 
 The initial alert conditions are:
 
-- A Coordinator or Shard is unavailable after three consecutive failed health checks.
+- A Coordinator or Shard is unavailable for 15 seconds, corresponding to three consecutive failed health checks at a 5-second scrape interval.
 - p99 request latency exceeds 1000 ms for five consecutive minutes.
-- Replication lag exceeds five seconds for two consecutive minutes.
+- Replication lag exceeds five unapplied events for two consecutive minutes.
+
+Replication lag is measured as the number of Leader replication events not yet applied by a Follower, rather than elapsed time.
 
 Alert thresholds and evaluation durations must be configurable.
 

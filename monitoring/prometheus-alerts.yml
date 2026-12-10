@@ -1,0 +1,35 @@
+groups:
+  - name: cloud-capstone-alerts
+    rules:
+      - alert: NodeUnavailable
+        expr: up == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Monitoring target is unavailable"
+          description: "Target {{ $labels.instance }} in job {{ $labels.job }} has been unavailable for 15 seconds."
+
+      - alert: HighP99Latency
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (le, service) (
+              rate(http_request_duration_seconds_bucket[5m])
+            )
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High p99 HTTP latency"
+          description: "The p99 latency for {{ $labels.service }} has exceeded 1000 ms for 5 minutes."
+
+      - alert: HighReplicationLag
+        expr: replication_lag_events > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High replication lag"
+          description: "Follower {{ $labels.replica_id }} of shard {{ $labels.shard_id }} has more than 5 unapplied replication events for 2 minutes."
