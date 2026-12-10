@@ -21,6 +21,10 @@ uvicorn app.main:app --reload
 ```
 
 The health endpoint is available at `http://127.0.0.1:8000/health`.
+The Coordinator persists shard membership and lifecycle state in
+`data/coordinator-registry.sqlite3` by default. Set
+`SHARD_REGISTRY_DB_PATH` to use another SQLite file. The Docker Compose
+Coordinator stores this file in the persistent `coordinator_data` volume.
 
 ## Test
 

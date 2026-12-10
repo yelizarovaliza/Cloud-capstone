@@ -5,8 +5,11 @@ from app.services.shard_registry import (
     DuplicateLeaderError,
     DuplicateReplicaIdError,
     DuplicateShardAddressError,
+    IncompleteShardGroupError,
+    InvalidShardLifecycleTransitionError,
     ReplicaGroupFullError,
     ReplicaRoleConflictError,
+    ShardGroupLifecycle,
     ShardRegistry,
 )
 
@@ -252,3 +255,79 @@ def test_follower_cannot_become_second_leader(registry):
 
     assert registry.get_all() == []
     assert registry.get_replicas("shard-1") == []
+
+
+def test_lifecycle_activation_requires_complete_replica_group(tmp_path):
+    registry = ShardRegistry(tmp_path / "registry.sqlite3")
+    registry.register(
+        make_registration(
+            "shard-1",
+            "replica-1",
+            "leader",
+            "http://127.0.0.1:8001",
+        )
+    )
+
+    with pytest.raises(IncompleteShardGroupError):
+        registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.ACTIVE)
+
+    assert registry.get_lifecycle_state("shard-1") == (
+        ShardGroupLifecycle.INITIALIZING
+    )
+    registry.close()
+
+
+def test_membership_and_lifecycle_survive_registry_restart(tmp_path):
+    database_path = tmp_path / "registry.sqlite3"
+    registry = ShardRegistry(database_path)
+    assert registry.create_group("shard-1") is True
+    assert registry.get_lifecycle_state("shard-1") == (
+        ShardGroupLifecycle.PROVISIONING
+    )
+
+    for replica_id, role, port in [
+        ("replica-1", "leader", 8001),
+        ("replica-2", "follower", 8002),
+        ("replica-3", "follower", 8003),
+    ]:
+        registry.register(
+            make_registration(
+                "shard-1",
+                replica_id,
+                role,
+                f"http://127.0.0.1:{port}",
+            )
+        )
+
+    assert registry.get_lifecycle_state("shard-1") == (
+        ShardGroupLifecycle.INITIALIZING
+    )
+    registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.ACTIVE)
+    registry.close()
+
+    restored = ShardRegistry(database_path)
+
+    assert restored.get_lifecycle_state("shard-1") == (
+        ShardGroupLifecycle.ACTIVE
+    )
+    assert restored.get("shard-1").replica_id == "replica-1"
+    assert {
+        replica.replica_id for replica in restored.get_replicas("shard-1")
+    } == {"replica-1", "replica-2", "replica-3"}
+    assert len(restored.get_all()) == 1
+    restored.close()
+
+
+def test_invalid_lifecycle_transition_is_rejected(registry):
+    registry.register(
+        make_registration(
+            "shard-1",
+            "replica-1",
+            "leader",
+            "http://127.0.0.1:8001",
+        )
+    )
+    registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.UNAVAILABLE)
+
+    with pytest.raises(InvalidShardLifecycleTransitionError):
+        registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.ACTIVE)

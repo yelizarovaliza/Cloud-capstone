@@ -3,8 +3,12 @@ services:
     build:
       context: ./application
     container_name: capstone-coordinator
+    environment:
+      SHARD_REGISTRY_DB_PATH: /data/coordinator-registry.sqlite3
     ports:
       - "8000:8000"
+    volumes:
+      - coordinator_data:/data
     restart: unless-stopped
     healthcheck:
       test:
@@ -107,6 +111,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  coordinator_data:
   shard_leader_data:
   shard_follower_1_data:
   shard_follower_2_data:
