@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.record_version import RecordVersion, legacy_record_version
+
 
 class ReplicationEvent(BaseModel):
     """An ordered record change event produced by a Leader."""
@@ -29,7 +31,19 @@ class ReplicationEvent(BaseModel):
     )
     operation: Literal["CREATE", "DELETE"]
     version: int = Field(ge=1)
+    record_version: RecordVersion = Field(alias="recordVersion")
     value: dict[str, Any] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def populate_legacy_record_version(cls, data):
+        if isinstance(data, dict):
+            data = dict(data)
+            if "recordVersion" not in data and "record_version" not in data:
+                data["recordVersion"] = legacy_record_version(
+                    int(data.get("version", 0))
+                )
+        return data
 
     @model_validator(mode="after")
     def validate_event_payload(self) -> "ReplicationEvent":

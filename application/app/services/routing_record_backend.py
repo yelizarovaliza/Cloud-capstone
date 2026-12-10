@@ -3,6 +3,7 @@ from typing import Protocol
 
 from app.core.replication import READ_QUORUM, REPLICATION_FACTOR
 from app.schemas.record_response import Record, ReplicaRecordState
+from app.schemas.record_version import compare_versions
 from app.schemas.shard import ShardRegistration
 from app.services.record_errors import ShardUnavailableError
 from app.services.shard_client import ShardHttpClient
@@ -144,8 +145,15 @@ class RoutingRecordBackend:
         if unavailable or len(states) != READ_QUORUM:
             raise ShardUnavailableError("The required read quorum is unavailable.")
 
-        newest_version = max(state.version for state in states)
-        newest_states = [state for state in states if state.version == newest_version]
+        newest_version = max(
+            (state.record_version for state in states),
+            key=lambda version: version.comparison_key(),
+        )
+        newest_states = [
+            state
+            for state in states
+            if compare_versions(state.record_version, newest_version) == 0
+        ]
         latest = newest_states[0]
         if any(
             state.deleted != latest.deleted or state.value != latest.value

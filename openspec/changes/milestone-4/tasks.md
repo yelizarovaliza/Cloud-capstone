@@ -34,15 +34,15 @@
 
 ## 4. Record Versioning and Conflict Resolution
 
-- [ ] 4.1 Define the record version representation.
-- [ ] 4.2 Implement deterministic version comparison.
-- [ ] 4.3 Keep record versions separate from replication log offsets.
-- [ ] 4.4 Apply LWW when competing record states are compared.
-- [ ] 4.5 Ensure DELETE tombstones participate in version comparison.
-- [ ] 4.6 Prevent stale record states from resurrecting deleted records.
-- [ ] 4.7 Preserve version information through replication.
-- [ ] 4.8 Add tests for newer and older versions, equal timestamps, tie-breaking, and tombstones.
-- [ ] 4.9 Add regression tests for existing M3 replication behavior.
+- [x] 4.1 Define the record version representation.
+- [x] 4.2 Implement deterministic version comparison.
+- [x] 4.3 Keep record versions separate from replication log offsets.
+- [x] 4.4 Apply LWW when competing record states are compared.
+- [x] 4.5 Ensure DELETE tombstones participate in version comparison.
+- [x] 4.6 Prevent stale record states from resurrecting deleted records.
+- [x] 4.7 Preserve version information through replication.
+- [x] 4.8 Add tests for newer and older versions, equal timestamps, tie-breaking, and tombstones.
+- [x] 4.9 Add regression tests for existing M3 replication behavior.
 
 ## 5. MCP Server
 

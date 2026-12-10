@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing
 from uuid import uuid4
@@ -5,6 +6,11 @@ from uuid import uuid4
 import pytest
 
 from app.schemas.record_response import Record, ReplicaRecordState
+from app.schemas.record_version import (
+    RecordVersion,
+    compare_versions,
+    legacy_record_version,
+)
 from app.schemas.replication_event import ReplicationEvent
 from app.services.record_errors import RecordAlreadyExistsError
 from app.storage.sqlite_record_store import (
@@ -114,6 +120,7 @@ def test_delete_rolls_back_record_when_event_append_fails(store, monkeypatch):
         tableName="Users",
         partitionKey="user-atomic",
         version=1,
+        recordVersion=original_events[0].record_version,
         deleted=False,
         value={"name": "Alice"},
     )
@@ -134,6 +141,7 @@ def test_create_and_delete_append_replication_events(store):
         tableName="Users",
         partitionKey="user-1",
         version=2,
+        recordVersion=events[1].record_version,
         deleted=True,
         value=None,
     )
@@ -362,6 +370,155 @@ def test_failed_event_application_does_not_advance_offset(store):
         store.apply_replication_event(make_event("shard-1", 1))
 
     assert store.get_last_applied_offset() == 0
+
+
+def test_replication_preserves_record_version(store):
+    record_version = RecordVersion(
+        timestamp="2026-12-10T10:00:00Z",
+        writerId="leader-1",
+    )
+    event = ReplicationEvent(
+        shardId="shard-1",
+        eventId=uuid4(),
+        offset=1,
+        tableName="Users",
+        partitionKey="versioned",
+        operation="CREATE",
+        version=42,
+        recordVersion=record_version,
+        value={"name": "Alice"},
+    )
+
+    assert store.apply_replication_event(event) is True
+    assert store.read_versioned("Users", "versioned").record_version == record_version
+
+
+def test_stale_create_does_not_resurrect_a_newer_tombstone(store):
+    tombstone_version = RecordVersion(
+        timestamp="2026-12-10T10:00:02Z",
+        writerId="leader-1",
+    )
+    stale_version = RecordVersion(
+        timestamp="2026-12-10T10:00:01Z",
+        writerId="leader-1",
+    )
+    tombstone = ReplicationEvent(
+        shardId="shard-1",
+        eventId=uuid4(),
+        offset=1,
+        tableName="Users",
+        partitionKey="deleted",
+        operation="DELETE",
+        version=2,
+        recordVersion=tombstone_version,
+    )
+    stale_create = ReplicationEvent(
+        shardId="shard-1",
+        eventId=uuid4(),
+        offset=2,
+        tableName="Users",
+        partitionKey="deleted",
+        operation="CREATE",
+        version=3,
+        recordVersion=stale_version,
+        value={"name": "Stale"},
+    )
+
+    assert store.apply_replication_event(tombstone) is True
+    assert store.apply_replication_event(stale_create) is True
+    state = store.read_versioned("Users", "deleted")
+
+    assert state.deleted is True
+    assert state.record_version == tombstone_version
+    assert store.read("Users", "deleted") is None
+    assert store.get_last_applied_offset() == 2
+
+
+def test_initialize_migrates_existing_state_without_losing_offsets(tmp_path):
+    database_path = tmp_path / "legacy.sqlite3"
+    legacy_value = json.dumps({"name": "Alice"})
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE records (
+                table_name TEXT NOT NULL,
+                partition_key TEXT NOT NULL,
+                value_json TEXT NOT NULL,
+                PRIMARY KEY (table_name, partition_key)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE record_states (
+                table_name TEXT NOT NULL,
+                partition_key TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
+                value_json TEXT,
+                PRIMARY KEY (table_name, partition_key)
+            )
+            """
+        )
+        connection.execute(
+            "INSERT INTO records VALUES (?, ?, ?)",
+            ("Users", "active", legacy_value),
+        )
+        connection.execute(
+            "INSERT INTO records VALUES (?, ?, ?)",
+            ("Users", "unversioned", json.dumps({"name": "Legacy"})),
+        )
+        connection.execute(
+            "INSERT INTO record_states VALUES (?, ?, ?, ?, ?)",
+            ("Users", "active", 7, 0, legacy_value),
+        )
+        connection.execute(
+            "INSERT INTO record_states VALUES (?, ?, ?, ?, ?)",
+            ("Users", "deleted", 8, 1, None),
+        )
+        connection.execute(
+            """
+            CREATE TABLE applied_replication_offsets (
+                shard_id TEXT PRIMARY KEY,
+                last_applied_offset INTEGER NOT NULL
+                    CHECK (last_applied_offset >= 0)
+            )
+            """
+        )
+        connection.execute(
+            "INSERT INTO applied_replication_offsets VALUES (?, ?)",
+            ("shard-1", 4),
+        )
+        connection.commit()
+
+    store = SQLiteRecordStore(database_path, shard_id="shard-1")
+    store.initialize()
+    active = store.read_versioned("Users", "active")
+    deleted = store.read_versioned("Users", "deleted")
+    unversioned = store.read_versioned("Users", "unversioned")
+
+    assert active.value == {"name": "Alice"}
+    assert active.record_version == legacy_record_version(7)
+    assert deleted.deleted is True
+    assert deleted.record_version == legacy_record_version(8)
+    assert unversioned.version == 1
+    assert unversioned.record_version == legacy_record_version(1)
+    assert unversioned.value == {"name": "Legacy"}
+    assert store.get_last_applied_offset() == 4
+
+
+def test_new_record_versions_are_distinct_from_offsets_and_monotonic(store):
+    store.create("Users", "versioned", {"name": "Alice"})
+    store.delete("Users", "versioned")
+    events = store.get_events("shard-1")
+
+    assert [event.offset for event in events] == [1, 2]
+    assert [event.version for event in events] == [1, 2]
+    assert all(event.record_version.writer_id == "shard-1" for event in events)
+    assert compare_versions(
+        events[1].record_version,
+        events[0].record_version,
+    ) == 1
 
 
 def test_record_version_increases_after_delete_and_recreate(store):

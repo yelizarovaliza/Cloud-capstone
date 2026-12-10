@@ -103,7 +103,11 @@ def test_internal_crud_flow(client):
     assert response.json()["exists"] is False
     state_response = client.get(f"{url}/state")
     assert state_response.status_code == 200
-    assert state_response.json() == {
+    state = state_response.json()
+    record_version = state.pop("recordVersion")
+    assert record_version["writerId"] == "shard-1"
+    assert record_version["timestamp"]
+    assert state == {
         "tableName": "Users",
         "partitionKey": "user-1",
         "version": 2,
@@ -119,7 +123,12 @@ def test_internal_versioned_state_returns_version_for_live_and_missing_records(
 
     missing_response = client.get(url)
     assert missing_response.status_code == 200
-    assert missing_response.json() == {
+    missing_state = missing_response.json()
+    assert missing_state.pop("recordVersion") == {
+        "timestamp": "1970-01-01T00:00:00Z",
+        "writerId": "legacy",
+    }
+    assert missing_state == {
         "tableName": "Users",
         "partitionKey": "user-1",
         "version": 0,
@@ -133,7 +142,11 @@ def test_internal_versioned_state_returns_version_for_live_and_missing_records(
     )
     live_response = client.get(url)
     assert live_response.status_code == 200
-    assert live_response.json() == {
+    live_state = live_response.json()
+    record_version = live_state.pop("recordVersion")
+    assert record_version["writerId"] == "shard-1"
+    assert record_version["timestamp"]
+    assert live_state == {
         "tableName": "Users",
         "partitionKey": "user-1",
         "version": 1,

@@ -352,6 +352,7 @@ components:
         - tableName
         - partitionKey
         - version
+        - recordVersion
         - deleted
         - value
       properties:
@@ -362,6 +363,8 @@ components:
         version:
           type: integer
           minimum: 0
+        recordVersion:
+          $ref: '#/components/schemas/RecordVersion'
         deleted:
           type: boolean
         value:
@@ -380,6 +383,7 @@ components:
         - partitionKey
         - operation
         - version
+        - recordVersion
         - value
       properties:
         shardId:
@@ -402,11 +406,27 @@ components:
         version:
           type: integer
           minimum: 1
+        recordVersion:
+          $ref: '#/components/schemas/RecordVersion'
         value:
           anyOf:
             - type: object
               additionalProperties: true
             - type: 'null'
+    RecordVersion:
+      type: object
+      additionalProperties: false
+      required:
+        - timestamp
+        - writerId
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        writerId:
+          type: string
+          minLength: 1
+          maxLength: 128
     ExistsResult:
       type: object
       additionalProperties: false

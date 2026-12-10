@@ -101,13 +101,20 @@ The version must not be regenerated independently by a Follower.
 
 ### Existing Data Compatibility
 
-The implementation must define and test how records created before M4 are handled.
+On store initialization, the SQLite migration adds a nullable
+`record_version_json` column to the existing `record_states` table when it is
+missing. Existing state rows are backfilled deterministically by converting
+their numeric `version` counter to a timestamp offset in microseconds from the
+UTC Unix epoch, with `writerId` set to `legacy`. Existing records without a
+`record_states` row receive a live state with numeric version `1` and the
+corresponding legacy logical version.
 
-Existing records must receive a deterministic initial version during migration or initialization.
-
-The migration must preserve the existing record values, deletion semantics, and replication progress.
-
-The exact migration procedure must be documented before implementation.
+The migration does not rewrite or delete existing record values, tombstones,
+replication events, or applied replication offsets. Legacy replication event
+JSON without `recordVersion` is accepted and receives the same deterministic
+conversion from its numeric `version`. New Leader writes preserve the numeric
+field for compatibility while assigning a separate timestamp-based
+`recordVersion`.
 
 ## Alternatives Considered
 

@@ -1,7 +1,9 @@
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+LEGACY_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 class RecordVersion(BaseModel):
@@ -25,7 +27,7 @@ class RecordVersion(BaseModel):
     def normalize_timestamp(cls, value: datetime) -> datetime:
         if value.tzinfo is None:
             raise ValueError("Record version timestamp must include a timezone.")
-        return value.astimezone(timezone.utc)
+        return value.astimezone(UTC)
 
     def comparison_key(self) -> tuple[datetime, str]:
         """Return the deterministic LWW comparison key."""
@@ -45,3 +47,11 @@ def compare_versions(
     if left_key < right_key:
         return -1
     return 0
+
+
+def legacy_record_version(counter: int) -> RecordVersion:
+    """Convert an M3 numeric version into a deterministic legacy version."""
+    return RecordVersion(
+        timestamp=LEGACY_EPOCH + timedelta(microseconds=max(counter, 0)),
+        writerId="legacy",
+    )

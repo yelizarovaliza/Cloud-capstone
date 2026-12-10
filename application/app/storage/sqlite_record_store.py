@@ -1,10 +1,16 @@
 import json
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 from app.schemas.record_response import Record, ReplicaRecordState
+from app.schemas.record_version import (
+    RecordVersion,
+    compare_versions,
+    legacy_record_version,
+)
 from app.schemas.replication_event import ReplicationEvent
 from app.services.record_errors import RecordAlreadyExistsError
 
@@ -49,6 +55,7 @@ class SQLiteRecordStore:
                     table_name TEXT NOT NULL,
                     partition_key TEXT NOT NULL,
                     version INTEGER NOT NULL CHECK (version >= 1),
+                    record_version_json TEXT,
                     deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
                     value_json TEXT,
                     PRIMARY KEY (table_name, partition_key),
@@ -59,6 +66,73 @@ class SQLiteRecordStore:
                 )
                 """
             )
+
+            record_state_columns = {
+                row[1]
+                for row in connection.execute(
+                    "PRAGMA table_info(record_states)"
+                ).fetchall()
+            }
+            if "record_version_json" not in record_state_columns:
+                connection.execute(
+                    "ALTER TABLE record_states ADD COLUMN record_version_json TEXT"
+                )
+
+            legacy_states = connection.execute(
+                """
+                SELECT table_name, partition_key, version
+                FROM record_states
+                WHERE record_version_json IS NULL
+                """
+            ).fetchall()
+            for table_name, partition_key, version in legacy_states:
+                connection.execute(
+                    """
+                    UPDATE record_states
+                    SET record_version_json = ?
+                    WHERE table_name = ? AND partition_key = ?
+                    """,
+                    (
+                        legacy_record_version(version).model_dump_json(
+                            by_alias=True
+                        ),
+                        table_name,
+                        partition_key,
+                    ),
+                )
+
+            unversioned_records = connection.execute(
+                """
+                SELECT records.table_name, records.partition_key, records.value_json
+                FROM records
+                LEFT JOIN record_states
+                    ON record_states.table_name = records.table_name
+                    AND record_states.partition_key = records.partition_key
+                WHERE record_states.table_name IS NULL
+                """
+            ).fetchall()
+            for table_name, partition_key, value_json in unversioned_records:
+                connection.execute(
+                    """
+                    INSERT INTO record_states (
+                        table_name,
+                        partition_key,
+                        version,
+                        record_version_json,
+                        deleted,
+                        value_json
+                    )
+                    VALUES (?, ?, 1, ?, 0, ?)
+                    """,
+                    (
+                        table_name,
+                        partition_key,
+                        legacy_record_version(1).model_dump_json(
+                            by_alias=True
+                        ),
+                        value_json,
+                    ),
+                )
 
             connection.execute(
                 """
@@ -173,13 +247,13 @@ class SQLiteRecordStore:
 
         return next_offset
 
-    def _next_record_version(
+    def _next_numeric_version(
         self,
         connection: sqlite3.Connection,
         table_name: str,
         partition_key: str,
     ) -> int:
-        """Return the next version for a record."""
+        """Return the next M3-compatible numeric record counter."""
 
         rows = connection.execute(
             """
@@ -196,7 +270,46 @@ class SQLiteRecordStore:
             if event.table_name == table_name and event.partition_key == partition_key:
                 last_version = max(last_version, event.version)
 
+        state_row = connection.execute(
+            """
+            SELECT version
+            FROM record_states
+            WHERE table_name = ? AND partition_key = ?
+            """,
+            (table_name, partition_key),
+        ).fetchone()
+        if state_row is not None:
+            last_version = max(last_version, state_row[0])
+
         return last_version + 1
+
+    def _new_record_version(
+        self,
+        connection: sqlite3.Connection,
+        table_name: str,
+        partition_key: str,
+    ) -> RecordVersion:
+        """Create a version newer than the current state on this Leader."""
+
+        row = connection.execute(
+            """
+            SELECT record_version_json
+            FROM record_states
+            WHERE table_name = ? AND partition_key = ?
+            """,
+            (table_name, partition_key),
+        ).fetchone()
+        timestamp = datetime.now(UTC)
+
+        if row is not None and row[0] is not None:
+            current_version = RecordVersion.model_validate_json(row[0])
+            if timestamp <= current_version.timestamp:
+                timestamp = current_version.timestamp + timedelta(microseconds=1)
+
+        return RecordVersion(
+            timestamp=timestamp,
+            writerId=self.shard_id,
+        )
 
     def _insert_event(
         self,
@@ -234,13 +347,15 @@ class SQLiteRecordStore:
                 table_name,
                 partition_key,
                 version,
+                record_version_json,
                 deleted,
                 value_json
             )
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(table_name, partition_key)
             DO UPDATE SET
                 version = excluded.version,
+                record_version_json = excluded.record_version_json,
                 deleted = excluded.deleted,
                 value_json = excluded.value_json
             """,
@@ -248,6 +363,7 @@ class SQLiteRecordStore:
                 event.table_name,
                 event.partition_key,
                 event.version,
+                event.record_version.model_dump_json(by_alias=True),
                 int(event.operation == "DELETE"),
                 json.dumps(event.value) if event.value is not None else None,
             ),
@@ -381,34 +497,56 @@ class SQLiteRecordStore:
                         f"at offset {existing_event[0]}."
                     )
 
-                if event.operation == "CREATE":
-                    connection.execute(
-                        """
-                        INSERT INTO records (
-                            table_name,
-                            partition_key,
-                            value_json
-                        )
-                        VALUES (?, ?, ?)
-                        ON CONFLICT(table_name, partition_key)
-                        DO UPDATE SET value_json = excluded.value_json
-                        """,
-                        (
-                            event.table_name,
-                            event.partition_key,
-                            json.dumps(event.value),
-                        ),
-                    )
-                else:
-                    connection.execute(
-                        """
-                        DELETE FROM records
-                        WHERE table_name = ? AND partition_key = ?
-                        """,
-                        (event.table_name, event.partition_key),
-                    )
+                state_row = connection.execute(
+                    """
+                    SELECT record_version_json
+                    FROM record_states
+                    WHERE table_name = ? AND partition_key = ?
+                    """,
+                    (event.table_name, event.partition_key),
+                ).fetchone()
 
-                self._store_record_state(connection, event)
+                current_record_version = (
+                    RecordVersion.model_validate_json(state_row[0])
+                    if state_row is not None and state_row[0] is not None
+                    else None
+                )
+                if (
+                    current_record_version is None
+                    or compare_versions(
+                        event.record_version,
+                        current_record_version,
+                    )
+                    > 0
+                ):
+                    if event.operation == "CREATE":
+                        connection.execute(
+                            """
+                            INSERT INTO records (
+                                table_name,
+                                partition_key,
+                                value_json
+                            )
+                            VALUES (?, ?, ?)
+                            ON CONFLICT(table_name, partition_key)
+                            DO UPDATE SET value_json = excluded.value_json
+                            """,
+                            (
+                                event.table_name,
+                                event.partition_key,
+                                json.dumps(event.value),
+                            ),
+                        )
+                    else:
+                        connection.execute(
+                            """
+                            DELETE FROM records
+                            WHERE table_name = ? AND partition_key = ?
+                            """,
+                            (event.table_name, event.partition_key),
+                        )
+
+                    self._store_record_state(connection, event)
                 connection.execute(
                     """
                     INSERT INTO applied_replication_events (
@@ -475,7 +613,12 @@ class SQLiteRecordStore:
                     raise RecordAlreadyExistsError("The record already exists.")
 
                 offset = self._allocate_next_offset(connection)
-                version = self._next_record_version(
+                version = self._next_numeric_version(
+                    connection,
+                    table_name,
+                    partition_key,
+                )
+                record_version = self._new_record_version(
                     connection,
                     table_name,
                     partition_key,
@@ -489,6 +632,7 @@ class SQLiteRecordStore:
                     partitionKey=partition_key,
                     operation="CREATE",
                     version=version,
+                    recordVersion=record_version,
                     value=value,
                 )
 
@@ -540,7 +684,7 @@ class SQLiteRecordStore:
         with closing(self._connect()) as connection:
             state_row = connection.execute(
                 """
-                SELECT version, deleted, value_json
+                SELECT version, record_version_json, deleted, value_json
                 FROM record_states
                 WHERE table_name = ? AND partition_key = ?
                 """,
@@ -548,11 +692,16 @@ class SQLiteRecordStore:
             ).fetchone()
 
             if state_row is not None:
-                version, deleted, value_json = state_row
+                version, record_version_json, deleted, value_json = state_row
                 return ReplicaRecordState(
                     tableName=table_name,
                     partitionKey=partition_key,
                     version=version,
+                    recordVersion=(
+                        RecordVersion.model_validate_json(record_version_json)
+                        if record_version_json is not None
+                        else legacy_record_version(version)
+                    ),
                     deleted=bool(deleted),
                     value=json.loads(value_json) if value_json is not None else None,
                 )
@@ -616,7 +765,12 @@ class SQLiteRecordStore:
                     return False
 
                 offset = self._allocate_next_offset(connection)
-                version = self._next_record_version(
+                version = self._next_numeric_version(
+                    connection,
+                    table_name,
+                    partition_key,
+                )
+                record_version = self._new_record_version(
                     connection,
                     table_name,
                     partition_key,
@@ -630,6 +784,7 @@ class SQLiteRecordStore:
                     partitionKey=partition_key,
                     operation="DELETE",
                     version=version,
+                    recordVersion=record_version,
                     value=None,
                 )
 

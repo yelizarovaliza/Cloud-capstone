@@ -1,6 +1,7 @@
 import pytest
 
 from app.schemas.record_response import Record, ReplicaRecordState
+from app.schemas.record_version import RecordVersion
 from app.schemas.shard import ShardRegistration
 from app.services.routing_record_backend import RoutingRecordBackend
 from app.services.shard_registry import ShardRegistry
@@ -369,6 +370,61 @@ def test_newest_tombstone_wins_over_stale_replica_records(routing_setup):
     }
 
     assert backend.read(table_name, partition_key) is None
+
+
+def test_quorum_read_selects_by_record_version_not_numeric_counter(
+    routing_setup,
+):
+    registry, router, client, backend = routing_setup
+    table_name = "Users"
+    partition_key = "logical-version"
+    leader = router.resolve(table_name, partition_key)
+    register_two_followers(registry, leader.shard_id)
+    replica_urls = [
+        str(replica.base_url).rstrip("/")
+        for replica in registry.get_replicas(leader.shard_id)
+    ]
+
+    client.states = {
+        replica_urls[0]: ReplicaRecordState(
+            tableName=table_name,
+            partitionKey=partition_key,
+            version=100,
+            recordVersion=RecordVersion(
+                timestamp="2026-12-10T10:00:00Z",
+                writerId="leader-a",
+            ),
+            deleted=False,
+            value={"name": "old"},
+        ),
+        replica_urls[1]: ReplicaRecordState(
+            tableName=table_name,
+            partitionKey=partition_key,
+            version=1,
+            recordVersion=RecordVersion(
+                timestamp="2026-12-10T10:00:02Z",
+                writerId="leader-a",
+            ),
+            deleted=False,
+            value={"name": "new"},
+        ),
+        replica_urls[2]: ReplicaRecordState(
+            tableName=table_name,
+            partitionKey=partition_key,
+            version=50,
+            recordVersion=RecordVersion(
+                timestamp="2026-12-10T10:00:01Z",
+                writerId="leader-a",
+            ),
+            deleted=False,
+            value={"name": "middle"},
+        ),
+    }
+
+    result = backend.read(table_name, partition_key)
+
+    assert result is not None
+    assert result.value == {"name": "new"}
 
 
 def test_quorum_read_fails_when_any_replica_is_unavailable(routing_setup):

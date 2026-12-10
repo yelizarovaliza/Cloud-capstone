@@ -3,6 +3,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from app.schemas.record_version import legacy_record_version
 from app.schemas.replication_event import ReplicationEvent
 
 
@@ -76,3 +77,18 @@ def test_event_rejects_zero_offset():
             operation="DELETE",
             version=1,
         )
+
+
+def test_legacy_event_populates_record_version_from_numeric_version():
+    event = ReplicationEvent(
+        shardId="shard-1",
+        eventId=uuid4(),
+        offset=1,
+        tableName="users",
+        partitionKey="user-1",
+        operation="CREATE",
+        version=5,
+        value={"name": "Alice"},
+    )
+
+    assert event.record_version == legacy_record_version(5)
