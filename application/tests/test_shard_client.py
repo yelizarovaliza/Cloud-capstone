@@ -1,6 +1,9 @@
+import uuid
+
 import httpx
 import pytest
 
+from app.observability.logging import trace_id_context
 from app.schemas.shard import ShardRegistration
 from app.services.record_errors import ShardUnavailableError
 from app.services.routing_record_backend import RoutingRecordBackend
@@ -140,3 +143,36 @@ def test_invalid_versioned_response_raises_shard_unavailable():
             "Users",
             "user-1",
         )
+
+
+def test_forwards_trace_id_to_shard():
+    received_headers = {}
+
+    def handler(request):
+        received_headers.update(request.headers)
+        return httpx.Response(
+            200,
+            json={
+                "tableName": "Users",
+                "partitionKey": "user-1",
+                "value": {"name": "Alice"},
+            },
+            request=request,
+        )
+
+    trace_id = str(uuid.uuid4())
+    token = trace_id_context.set(trace_id)
+
+    try:
+        client = ShardHttpClient(
+            transport=httpx.MockTransport(handler)
+        )
+        client.read(
+            "http://127.0.0.1:8001",
+            "Users",
+            "user-1",
+        )
+    finally:
+        trace_id_context.reset(token)
+
+    assert received_headers["x-trace-id"] == trace_id

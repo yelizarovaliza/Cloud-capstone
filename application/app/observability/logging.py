@@ -2,9 +2,15 @@ import json
 import logging
 import time
 import uuid
+from contextvars import ContextVar
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request
+
+trace_id_context: ContextVar[str | None] = ContextVar(
+    "trace_id",
+    default=None,
+)
 
 
 class JsonFormatter(logging.Formatter):
@@ -61,13 +67,13 @@ def install_request_logging(app: FastAPI, service: str) -> None:
         if request.url.path.rstrip("/") == "/metrics":
             return await call_next(request)
         incoming_trace_id = request.headers.get("X-Trace-ID")
-
         try:
             trace_id = str(uuid.UUID(incoming_trace_id))
         except (ValueError, TypeError):
             trace_id = str(uuid.uuid4())
 
         request.state.trace_id = trace_id
+        token = trace_id_context.set(trace_id)
         started_at = time.perf_counter()
         status_code = 500
 
@@ -94,3 +100,4 @@ def install_request_logging(app: FastAPI, service: str) -> None:
                     "duration_ms": duration_ms,
                 },
             )
+            trace_id_context.reset(token)

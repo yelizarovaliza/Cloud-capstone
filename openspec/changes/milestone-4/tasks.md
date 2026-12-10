@@ -15,10 +15,10 @@
 - [x] 2.2 Instrument Coordinator request latency, throughput, and error rate.
 - [x] 2.3 Instrument Shard request latency, throughput, and error rate.
 - [x] 2.4 Expose node health and replication lag metrics.
-- [ ] 2.5 Add a shard distribution metric.
-- [ ] 2.6 Add structured logging.
-- [ ] 2.7 Generate and propagate trace IDs across Coordinator-to-Shard requests.
-- [ ] 2.8 Configure the monitoring dashboard.
+- [x] 2.5 Add a shard distribution metric.
+- [x] 2.6 Add structured logging.
+- [x] 2.7 Generate and propagate trace IDs across Coordinator-to-Shard requests.
+- [x] 2.8 Configure the monitoring dashboard.
 - [ ] 2.9 Configure node-down, p99-latency, and replication-lag alerts.
 - [ ] 2.10 Add tests for metrics, logging, trace propagation, and alert conditions.
 

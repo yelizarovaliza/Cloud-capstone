@@ -3,6 +3,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import ValidationError
 
+from app.observability.logging import trace_id_context
 from app.schemas.record_response import (
     ExistsResult,
     Record,
@@ -43,6 +44,14 @@ class ShardHttpClient:
         url: str,
         **kwargs,
     ) -> httpx.Response:
+        headers = dict(kwargs.pop("headers", {}) or {})
+        trace_id = trace_id_context.get()
+
+        if trace_id:
+            headers["X-Trace-ID"] = trace_id
+
+        kwargs["headers"] = headers
+
         try:
             with httpx.Client(
                 timeout=self.timeout,
