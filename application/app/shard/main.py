@@ -95,5 +95,23 @@ app.include_router(replication_router)
 
 
 @app.get("/health", tags=["Health"])
-def health_check() -> dict[str, str]:
-    return {"status": "ok"}
+def health_check() -> dict[str, str | bool]:
+    record_store = getattr(app.state, "record_store", None)
+    synchronizer = getattr(app.state, "follower_synchronizer", None)
+    role = getattr(app.state, "role", None)
+
+    storage_ready = record_store is not None
+
+    if role == "follower":
+        replication_ready = synchronizer is not None
+    else:
+        replication_ready = True
+
+    ready = storage_ready and replication_ready
+
+    return {
+        "status": "ok" if ready else "not_ready",
+        "ready": ready,
+        "storageReady": storage_ready,
+        "replicationReady": replication_ready,
+    }

@@ -33,6 +33,30 @@ def make_registration(
     )
 
 
+def register_active_group(
+    registry: ShardRegistry,
+    shard_id: str,
+    port_start: int,
+) -> None:
+    replicas = [
+        ("leader", f"{shard_id}-leader"),
+        ("follower", f"{shard_id}-follower-1"),
+        ("follower", f"{shard_id}-follower-2"),
+    ]
+
+    for offset, (role, replica_id) in enumerate(replicas):
+        registry.register(
+            make_registration(
+                shard_id,
+                replica_id,
+                role,
+                f"http://127.0.0.1:{port_start + offset}",
+            )
+        )
+
+    registry.set_lifecycle_state(shard_id, ShardGroupLifecycle.ACTIVE)
+
+
 def test_register_new_leader(registry):
     registration = make_registration(
         "shard-1",
@@ -138,6 +162,70 @@ def test_get_all_returns_one_leader_per_group(registry):
     assert all(replica.role == "leader" for replica in leaders)
 
 
+def test_multiple_active_shard_groups_are_supported(registry):
+    register_active_group(registry, "shard-1", 8001)
+    register_active_group(registry, "shard-2", 8011)
+    register_active_group(registry, "shard-3", 8021)
+
+    assert registry.get_lifecycle_state("shard-1") == (
+        ShardGroupLifecycle.ACTIVE
+    )
+    assert registry.get_lifecycle_state("shard-2") == (
+        ShardGroupLifecycle.ACTIVE
+    )
+    assert registry.get_lifecycle_state("shard-3") == (
+        ShardGroupLifecycle.ACTIVE
+    )
+
+    assert len(registry.get_all()) == 3
+
+    for shard_id in ("shard-1", "shard-2", "shard-3"):
+        assert len(registry.get_replicas(shard_id)) == 3
+
+
+def test_registering_new_group_does_not_change_committed_topology(registry):
+    register_active_group(registry, "shard-1", 8001)
+
+    registry.set_target_topology(("shard-1",))
+    registry.commit_target_topology()
+
+    assert registry.get_topology("committed") == ("shard-1",)
+
+    register_active_group(registry, "shard-2", 8011)
+
+    assert registry.get_topology("committed") == ("shard-1",)
+    assert registry.get_lifecycle_state("shard-2") == (
+        ShardGroupLifecycle.ACTIVE
+    )
+
+
+def test_target_topology_supports_multiple_groups_without_early_cutover(
+    registry,
+):
+    register_active_group(registry, "shard-1", 8001)
+    register_active_group(registry, "shard-2", 8011)
+    register_active_group(registry, "shard-3", 8021)
+
+    registry.set_target_topology(("shard-1", "shard-2", "shard-3"))
+
+    assert registry.get_topology("target") == (
+        "shard-1",
+        "shard-2",
+        "shard-3",
+    )
+    assert registry.get_topology("committed") == ()
+
+    committed = registry.commit_target_topology()
+
+    assert committed == ("shard-1", "shard-2", "shard-3")
+    assert registry.get_topology("committed") == (
+        "shard-1",
+        "shard-2",
+        "shard-3",
+    )
+    assert registry.get_topology("target") == ()
+
+
 def test_second_leader_is_rejected(registry):
     registry.register(
         make_registration("shard-1", "replica-1", "leader", "http://127.0.0.1:8001")
@@ -194,12 +282,21 @@ def test_get_unknown_shard_returns_none(registry):
 
 
 def test_clear_removes_all_replicas(registry):
-    registry.register(
-        make_registration("shard-1", "replica-1", "leader", "http://127.0.0.1:8001")
-    )
-    registry.register(
-        make_registration("shard-1", "replica-2", "follower", "http://127.0.0.1:8002")
-    )
+    register_active_group(registry, "shard-1", 8001)
+
+    registry.set_target_topology(("shard-1",))
+    registry.commit_target_topology()
+
+    assert len(registry.get_replicas("shard-1")) == 3
+    assert registry.get_topology("committed") == ("shard-1",)
+
+    registry.clear()
+
+    assert registry.get_all() == []
+    assert registry.get_replicas("shard-1") == []
+    assert registry.get_lifecycle_state("shard-1") is None
+    assert registry.get_topology("committed") == ()
+    assert registry.get_topology("target") == ()
 
 
 def test_leader_cannot_change_to_follower(registry):
