@@ -1,4 +1,13 @@
-﻿from prometheus_client import CollectorRegistry, Counter, Histogram, make_asgi_app
+﻿
+import time
+
+from prometheus_client import (
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    make_asgi_app,
+)
 from starlette.requests import Request
 
 REGISTRY = CollectorRegistry()
@@ -25,16 +34,21 @@ HTTP_REQUEST_DURATION = Histogram(
     registry=REGISTRY,
 )
 
+REPLICATION_LAG = Gauge(
+    "replication_lag_events",
+    "Number of Leader replication events not yet applied by a Follower.",
+    ["shard_id", "replica_id"],
+    registry=REGISTRY,
+)
+
 
 def install_metrics(app, service: str) -> None:
     """Install HTTP metrics middleware and expose the Prometheus endpoint."""
 
     @app.middleware("http")
     async def collect_request_metrics(request: Request, call_next):
-        if request.url.path == "/metrics":
+        if request.url.path.rstrip("/") == "/metrics":
             return await call_next(request)
-
-        import time
 
         started_at = time.perf_counter()
         status_code = 500
@@ -56,6 +70,7 @@ def install_metrics(app, service: str) -> None:
             }
 
             HTTP_REQUESTS.labels(**labels).inc()
+
             if status_code >= 400:
                 HTTP_ERRORS.labels(**labels).inc()
 

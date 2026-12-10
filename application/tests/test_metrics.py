@@ -2,6 +2,7 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.observability.metrics import REPLICATION_LAG
 
 
 def test_metrics_endpoint_exposes_http_metrics() -> None:
@@ -21,3 +22,17 @@ def test_metrics_endpoint_exposes_http_metrics() -> None:
     assert "http_request_errors_total" in metrics
     assert "http_request_duration_seconds_bucket" in metrics
     assert 'route="/health"' in metrics
+
+
+def test_replication_lag_metric_is_exposed() -> None:
+    REPLICATION_LAG.labels(
+        shard_id="shard-test",
+        replica_id="replica-test",
+    ).set(3)
+    client = TestClient(app)
+    response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert "replication_lag_events" in response.text
+    assert 'shard_id="shard-test"' in response.text
+    assert 'replica_id="replica-test"' in response.text

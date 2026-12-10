@@ -64,6 +64,7 @@ async def lifespan(app: FastAPI):
             coordinator_url=coordinator_url,
             shard_id=shard_id,
             record_store=record_store,
+            replica_id=replica_id,
         )
         app.state.follower_synchronizer = synchronizer
         sync_task = asyncio.create_task(synchronizer.run_forever())

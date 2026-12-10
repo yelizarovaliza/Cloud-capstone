@@ -53,6 +53,16 @@ def test_synchronize_once_applies_events_in_order(tmp_path):
                 request=request,
             )
 
+        if request.url.path == "/v1/internal/replication/status":
+            return httpx.Response(
+                200,
+                json={
+                    "shardId": "shard-1",
+                    "lastOffset": 2,
+                },
+                request=request,
+            )
+
         after_offset = int(request.url.params["afterOffset"])
         return httpx.Response(
             200,
@@ -104,6 +114,16 @@ def test_synchronizer_resumes_from_persisted_offset(tmp_path):
                         "baseUrl": "http://leader:8001",
                     }
                 ],
+                request=request,
+            )
+
+        if request.url.path == "/v1/internal/replication/status":
+            return httpx.Response(
+                200,
+                json={
+                    "shardId": "shard-1",
+                    "lastOffset": second_event.offset,
+                },
                 request=request,
             )
 
@@ -159,6 +179,16 @@ def test_synchronizer_retries_after_leader_unavailability(
         leader_requests += 1
         if leader_requests == 1:
             return httpx.Response(failure_status, request=request)
+
+        if request.url.path == "/v1/internal/replication/status":
+            return httpx.Response(
+                200,
+                json={
+                    "shardId": "shard-1",
+                    "lastOffset": second_event.offset,
+                },
+                request=request,
+            )
 
         return httpx.Response(
             200,

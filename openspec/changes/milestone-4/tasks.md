@@ -11,10 +11,10 @@
 
 ## 2. Observability
 
-- [ ] 2.1 Select and configure the local metrics collection stack.
-- [ ] 2.2 Instrument Coordinator request latency, throughput, and error rate.
-- [ ] 2.3 Instrument Shard request latency, throughput, and error rate.
-- [ ] 2.4 Expose node health and replication lag metrics.
+- [x] 2.1 Select and configure the local metrics collection stack.
+- [x] 2.2 Instrument Coordinator request latency, throughput, and error rate.
+- [x] 2.3 Instrument Shard request latency, throughput, and error rate.
+- [x] 2.4 Expose node health and replication lag metrics.
 - [ ] 2.5 Add a shard distribution metric.
 - [ ] 2.6 Add structured logging.
 - [ ] 2.7 Generate and propagate trace IDs across Coordinator-to-Shard requests.
