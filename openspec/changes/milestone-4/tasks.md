@@ -19,18 +19,18 @@
 - [x] 2.6 Add structured logging.
 - [x] 2.7 Generate and propagate trace IDs across Coordinator-to-Shard requests.
 - [x] 2.8 Configure the monitoring dashboard.
-- [ ] 2.9 Configure node-down, p99-latency, and replication-lag alerts.
-- [ ] 2.10 Add tests for metrics, logging, trace propagation, and alert conditions.
+- [x] 2.9 Configure node-down, p99-latency, and replication-lag alerts.
+- [x] 2.10 Add tests for metrics, logging, trace propagation, and alert conditions.
 
 ## 3. Failure Detection and Recovery
 
-- [ ] 3.1 Implement or expose health checks required for node monitoring.
-- [ ] 3.2 Detect unavailable Coordinator and Shard processes.
-- [ ] 3.3 Verify that node failure produces the expected alert.
-- [ ] 3.4 Verify that a Follower resumes synchronization after temporary Leader unavailability.
-- [ ] 3.5 Verify that the Follower resumes from its persisted replication offset.
-- [ ] 3.6 Document recovery behavior and limitations.
-- [ ] 3.7 Add failure detection and recovery integration tests.
+- [x] 3.1 Implement or expose health checks required for node monitoring.
+- [x] 3.2 Detect unavailable Coordinator and Shard processes.
+- [x] 3.3 Verify that node failure produces the expected alert.
+- [x] 3.4 Verify that a Follower resumes synchronization after temporary Leader unavailability.
+- [x] 3.5 Verify that the Follower resumes from its persisted replication offset.
+- [x] 3.6 Document recovery behavior and limitations.
+- [x] 3.7 Add failure detection and recovery integration tests.
 
 ## 4. Record Versioning and Conflict Resolution
 
