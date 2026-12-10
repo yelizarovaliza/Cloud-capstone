@@ -81,6 +81,7 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/prometheus-alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/prometheus-alert-tests.yml:/etc/prometheus/alert-tests.yml:ro
       - prometheus_data:/prometheus
     depends_on:
       - coordinator

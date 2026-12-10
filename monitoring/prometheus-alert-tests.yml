@@ -1,0 +1,58 @@
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+evaluation_interval: 5s
+
+tests:
+  - interval: 5s
+    input_series:
+      - series: 'up{job="coordinator", instance="coordinator:8000"}'
+        values: '0+0x70'
+
+      - series: 'replication_lag_events{shard_id="shard-test", replica_id="follower-1"}'
+        values: '6+0x70'
+
+      - series: 'http_request_duration_seconds_bucket{service="coordinator", le="0.5"}'
+        values: '0+0x70'
+
+      - series: 'http_request_duration_seconds_bucket{service="coordinator", le="1.0"}'
+        values: '0+0x70'
+
+      - series: 'http_request_duration_seconds_bucket{service="coordinator", le="2.5"}'
+        values: '0+10x70'
+
+      - series: 'http_request_duration_seconds_bucket{service="coordinator", le="+Inf"}'
+        values: '0+10x70'
+
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: NodeUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: coordinator
+              instance: coordinator:8000
+              severity: critical
+            exp_annotations:
+              summary: "Monitoring target is unavailable"
+              description: "Target coordinator:8000 in job coordinator has been unavailable for 15 seconds."
+
+      - eval_time: 5m20s
+        alertname: HighP99Latency
+        exp_alerts:
+          - exp_labels:
+              service: coordinator
+              severity: warning
+            exp_annotations:
+              summary: "High p99 HTTP latency"
+              description: "The p99 latency for coordinator has exceeded 1000 ms for 5 minutes."
+
+      - eval_time: 2m10s
+        alertname: HighReplicationLag
+        exp_alerts:
+          - exp_labels:
+              shard_id: shard-test
+              replica_id: follower-1
+              severity: warning
+            exp_annotations:
+              summary: "High replication lag"
+              description: "Follower follower-1 of shard shard-test has more than 5 unapplied replication events for 2 minutes."
