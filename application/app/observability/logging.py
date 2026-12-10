@@ -58,6 +58,8 @@ def install_request_logging(app: FastAPI, service: str) -> None:
 
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
+        if request.url.path.rstrip("/") == "/metrics":
+            return await call_next(request)
         incoming_trace_id = request.headers.get("X-Trace-ID")
 
         try:
