@@ -1,5 +1,5 @@
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
@@ -7,6 +7,10 @@ from threading import RLock
 
 from app.core.config import settings
 from app.core.replication import REPLICATION_FACTOR
+from app.observability.metrics import (
+    ACTIVE_SHARD_GROUP_COUNT,
+    SHARD_GROUP_LIFECYCLE_COUNT,
+)
 from app.schemas.shard import ShardRegistration
 
 
@@ -36,6 +40,10 @@ class IncompleteShardGroupError(Exception):
 
 class InvalidShardLifecycleTransitionError(Exception):
     """Raised when a shard group lifecycle transition is not allowed."""
+
+
+class InvalidShardTopologyError(Exception):
+    """Raised when an invalid committed or target topology is requested."""
 
 
 class ShardGroupLifecycle(StrEnum):
@@ -81,6 +89,7 @@ class ShardRegistry:
     def __init__(
         self,
         database_path: str | Path = ":memory:",
+        publish_metrics: bool = False,
     ) -> None:
         path = str(database_path)
         if path != ":memory:":
@@ -95,6 +104,7 @@ class ShardRegistry:
         self._connection.execute("PRAGMA busy_timeout = 5000")
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._lock = RLock()
+        self._publish_metrics = publish_metrics
         self._initialize()
 
     def _initialize(self) -> None:
@@ -118,19 +128,58 @@ class ShardRegistry:
                         REFERENCES shard_groups(shard_id)
                         ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS shard_topology_members (
+                    topology TEXT NOT NULL
+                        CHECK (topology IN ('committed', 'target')),
+                    shard_id TEXT NOT NULL,
+                    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+                    PRIMARY KEY (topology, shard_id),
+                    UNIQUE (topology, ordinal),
+                    FOREIGN KEY (shard_id)
+                        REFERENCES shard_groups(shard_id)
+                        ON DELETE CASCADE
+                );
                 """
             )
             self._connection.commit()
+            self._refresh_metrics()
 
     @contextmanager
     def _write_transaction(self) -> Iterator[sqlite3.Connection]:
-        self._connection.execute("BEGIN IMMEDIATE")
-        try:
-            yield self._connection
-            self._connection.commit()
-        except Exception:
-            self._connection.rollback()
-            raise
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._connection
+                self._connection.commit()
+            except Exception:
+                self._connection.rollback()
+                raise
+            self._refresh_metrics()
+
+    def _refresh_metrics(self) -> None:
+        if not self._publish_metrics:
+            return
+
+        with self._lock:
+            counts = {
+                row["lifecycle_state"]: row["group_count"]
+                for row in self._connection.execute(
+                    """
+                    SELECT lifecycle_state, COUNT(*) AS group_count
+                    FROM shard_groups
+                    GROUP BY lifecycle_state
+                    """
+                ).fetchall()
+            }
+
+            ACTIVE_SHARD_GROUP_COUNT.set(
+                counts.get(ShardGroupLifecycle.ACTIVE.value, 0)
+            )
+            for state in ShardGroupLifecycle:
+                SHARD_GROUP_LIFECYCLE_COUNT.labels(state=state.value).set(
+                    counts.get(state.value, 0)
+                )
 
     @staticmethod
     def _registration_from_row(row: sqlite3.Row) -> ShardRegistration:
@@ -382,6 +431,139 @@ class ShardRegistry:
             )
             return target_state
 
+    def get_topology(self, topology: str = "committed") -> tuple[str, ...]:
+        if topology not in {"committed", "target"}:
+            raise ValueError("topology must be 'committed' or 'target'.")
+
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT shard_id
+                FROM shard_topology_members
+                WHERE topology = ?
+                ORDER BY ordinal
+                """,
+                (topology,),
+            ).fetchall()
+            return tuple(row["shard_id"] for row in rows)
+
+    def set_target_topology(self, shard_ids: Iterable[str]) -> tuple[str, ...]:
+        """Persist a target topology without changing committed routing."""
+
+        target_ids = tuple(shard_ids)
+        if not target_ids:
+            raise InvalidShardTopologyError("Target topology cannot be empty.")
+        if len(set(target_ids)) != len(target_ids):
+            raise InvalidShardTopologyError(
+                "Target topology cannot contain duplicate shard IDs."
+            )
+
+        with self._lock, self._write_transaction() as connection:
+            for shard_id in target_ids:
+                group = connection.execute(
+                    """
+                    SELECT lifecycle_state
+                    FROM shard_groups
+                    WHERE shard_id = ?
+                    """,
+                    (shard_id,),
+                ).fetchone()
+                if group is None:
+                    raise InvalidShardTopologyError(
+                        f"Shard group '{shard_id}' does not exist."
+                    )
+                if group["lifecycle_state"] != ShardGroupLifecycle.ACTIVE.value:
+                    raise InvalidShardTopologyError(
+                        f"Shard group '{shard_id}' is not ACTIVE."
+                    )
+
+            connection.execute(
+                "DELETE FROM shard_topology_members WHERE topology = 'target'"
+            )
+            connection.executemany(
+                """
+                INSERT INTO shard_topology_members (topology, shard_id, ordinal)
+                VALUES ('target', ?, ?)
+                """,
+                ((shard_id, ordinal) for ordinal, shard_id in enumerate(target_ids)),
+            )
+
+        return target_ids
+
+    def commit_target_topology(self) -> tuple[str, ...]:
+        """Atomically replace committed routing with the verified target."""
+
+        with self._lock, self._write_transaction() as connection:
+            target_rows = connection.execute(
+                """
+                SELECT topology.shard_id, topology.ordinal,
+                    groups.lifecycle_state
+                FROM shard_topology_members AS topology
+                JOIN shard_groups AS groups USING (shard_id)
+                WHERE topology.topology = 'target'
+                ORDER BY topology.ordinal
+                """
+            ).fetchall()
+            if not target_rows:
+                raise InvalidShardTopologyError(
+                    "Cannot commit an empty target topology."
+                )
+
+            unavailable = [
+                row["shard_id"]
+                for row in target_rows
+                if row["lifecycle_state"] != ShardGroupLifecycle.ACTIVE.value
+            ]
+            if unavailable:
+                raise InvalidShardTopologyError(
+                    "Target topology contains non-ACTIVE shard groups: "
+                    + ", ".join(unavailable)
+                    + "."
+                )
+
+            connection.execute(
+                """
+                DELETE FROM shard_topology_members
+                WHERE topology = 'committed'
+                """
+            )
+            connection.executemany(
+                """
+                INSERT INTO shard_topology_members (topology, shard_id, ordinal)
+                VALUES ('committed', ?, ?)
+                """,
+                (
+                    (row["shard_id"], row["ordinal"])
+                    for row in target_rows
+                ),
+            )
+            connection.execute(
+                """
+                DELETE FROM shard_topology_members
+                WHERE topology = 'target'
+                """
+            )
+
+        return tuple(row["shard_id"] for row in target_rows)
+
+    def get_committed_leaders(self) -> list[ShardRegistration]:
+        """Return leaders present in the committed topology."""
+
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT replicas.shard_id, replicas.replica_id,
+                    replicas.role, replicas.base_url
+                FROM shard_topology_members AS topology
+                JOIN shard_groups AS groups USING (shard_id)
+                JOIN shard_replicas AS replicas USING (shard_id)
+                WHERE topology.topology = 'committed'
+                    AND replicas.role = 'leader'
+                ORDER BY topology.ordinal
+                """
+            ).fetchall()
+            return [self._registration_from_row(row) for row in rows]
+
     def get_lifecycle_state(
         self,
         shard_id: str,
@@ -457,4 +639,7 @@ class ShardRegistry:
             self._connection.close()
 
 
-shard_registry = ShardRegistry(settings.shard_registry_db_path)
+shard_registry = ShardRegistry(
+    settings.shard_registry_db_path,
+    publish_metrics=True,
+)

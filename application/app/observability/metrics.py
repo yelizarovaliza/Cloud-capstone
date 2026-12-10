@@ -47,6 +47,19 @@ SHARD_REPLICA_COUNT = Gauge(
     registry=REGISTRY,
 )
 
+ACTIVE_SHARD_GROUP_COUNT = Gauge(
+    "active_shard_group_count",
+    "Number of active logical shard groups.",
+    registry=REGISTRY,
+)
+
+SHARD_GROUP_LIFECYCLE_COUNT = Gauge(
+    "shard_group_lifecycle_count",
+    "Number of logical shard groups per lifecycle state.",
+    ["state"],
+    registry=REGISTRY,
+)
+
 
 def install_metrics(app, service: str) -> None:
     """Install HTTP metrics middleware and expose the Prometheus endpoint."""

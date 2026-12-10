@@ -5,7 +5,7 @@ from app.schemas.record_version import RecordVersion
 from app.schemas.shard import ShardRegistration
 from app.services.routing_record_backend import RoutingRecordBackend
 from app.services.shard_registry import ShardRegistry
-from app.services.shard_router import ShardRouter
+from app.services.shard_router import NoRegisteredShardsError, ShardRouter
 
 
 class FakeShardClient:
@@ -55,22 +55,35 @@ class FakeShardClient:
 def routing_setup():
     registry = ShardRegistry()
 
-    registry.register(
-        ShardRegistration(
-            shardId="shard-1",
-            replicaId="replica-1",
-            role="leader",
-            baseUrl="http://127.0.0.1:8001",
+    for shard_id, leader_port in (("shard-1", 8001), ("shard-2", 8101)):
+        registry.register(
+            ShardRegistration(
+                shardId=shard_id,
+                replicaId=f"{shard_id}-leader",
+                role="leader",
+                baseUrl=f"http://127.0.0.1:{leader_port}",
+            )
         )
-    )
-    registry.register(
-        ShardRegistration(
-            shardId="shard-2",
-            replicaId="replica-2",
-            role="leader",
-            baseUrl="http://127.0.0.1:8002",
+        registry.register(
+            ShardRegistration(
+                shardId=shard_id,
+                replicaId=f"{shard_id}-follower-2",
+                role="follower",
+                baseUrl=f"http://127.0.0.1:{leader_port + 1}",
+            )
         )
-    )
+        registry.register(
+            ShardRegistration(
+                shardId=shard_id,
+                replicaId=f"{shard_id}-follower-3",
+                role="follower",
+                baseUrl=f"http://127.0.0.1:{leader_port + 2}",
+            )
+        )
+        registry.set_lifecycle_state(shard_id, "ACTIVE")
+
+    registry.set_target_topology(("shard-1", "shard-2"))
+    registry.commit_target_topology()
 
     router = ShardRouter(registry)
     client = FakeShardClient()
@@ -158,19 +171,57 @@ def test_new_registration_updates_ring_membership(
 
     assert router.ring.shard_count == 2
 
-    registry.register(
-        ShardRegistration(
-            shardId="shard-3",
-            replicaId="replica-3",
-            role="leader",
-            baseUrl="http://127.0.0.1:8003",
+    for replica_id, role, port in [
+        ("replica-3", "leader", 8201),
+        ("replica-3-follower-2", "follower", 8202),
+        ("replica-3-follower-3", "follower", 8203),
+    ]:
+        registry.register(
+            ShardRegistration(
+                shardId="shard-3",
+                replicaId=replica_id,
+                role=role,
+                baseUrl=f"http://127.0.0.1:{port}",
+            )
         )
+    registry.set_lifecycle_state("shard-3", "ACTIVE")
+    registry.set_target_topology(
+        (*registry.get_topology("committed"), "shard-3")
     )
 
     router.resolve("Users", "user-123")
 
+    assert registry.get_topology("target") == ("shard-1", "shard-2", "shard-3")
+    assert registry.get_topology("committed") == ("shard-1", "shard-2")
+    assert router.ring.shard_count == 2
+
+    registry.commit_target_topology()
+    router.resolve("Users", "user-123")
+
     assert router.ring.shard_count == 3
     assert router.ring.ring_size == 3 * 128
+
+
+def test_router_excludes_committed_groups_that_are_not_active(routing_setup):
+    registry, router, _, _ = routing_setup
+    router.resolve("Users", "seed")
+    registry.set_lifecycle_state("shard-2", "DRAINING")
+
+    key_for_draining_group = next(
+        f"user-{index}"
+        for index in range(10000)
+        if router.ring.get_shard("Users", f"user-{index}") == "shard-2"
+    )
+    with pytest.raises(NoRegisteredShardsError):
+        router.resolve("Users", key_for_draining_group)
+
+    key_for_active_group = next(
+        f"user-{index}"
+        for index in range(10000)
+        if router.ring.get_shard("Users", f"user-{index}") == "shard-1"
+    )
+    assert router.resolve("Users", key_for_active_group).shard_id == "shard-1"
+    assert router.ring.shards == ("shard-1", "shard-2")
 
 
 def test_repeated_registration_does_not_duplicate_ring_nodes(
@@ -185,7 +236,7 @@ def test_repeated_registration_does_not_duplicate_ring_nodes(
     registry.register(
         ShardRegistration(
             shardId="shard-1",
-            replicaId="replica-1",
+            replicaId="shard-1-leader",
             role="leader",
             baseUrl="http://127.0.0.1:8011",
         )
@@ -213,7 +264,7 @@ def test_follower_replicas_do_not_change_hash_ring_membership(
     registry.register(
         ShardRegistration(
             shardId="shard-1",
-            replicaId="replica-1-follower",
+            replicaId="shard-1-follower-2",
             role="follower",
             baseUrl="http://127.0.0.1:8011",
         )
@@ -221,7 +272,7 @@ def test_follower_replicas_do_not_change_hash_ring_membership(
     registry.register(
         ShardRegistration(
             shardId="shard-1",
-            replicaId="replica-1-follower-2",
+            replicaId="shard-1-follower-3",
             role="follower",
             baseUrl="http://127.0.0.1:8012",
         )
@@ -235,23 +286,6 @@ def test_follower_replicas_do_not_change_hash_ring_membership(
 
 def test_record_writes_are_routed_to_group_leader(routing_setup):
     registry, _, client, backend = routing_setup
-
-    registry.register(
-        ShardRegistration(
-            shardId="shard-1",
-            replicaId="replica-1-follower",
-            role="follower",
-            baseUrl="http://127.0.0.1:8011",
-        )
-    )
-    registry.register(
-        ShardRegistration(
-            shardId="shard-1",
-            replicaId="replica-1-follower-2",
-            role="follower",
-            baseUrl="http://127.0.0.1:8012",
-        )
-    )
 
     leader_url = str(registry.get("shard-1").base_url).rstrip("/")
     backend.create("Users", "user-123", {"name": "Alice"})
@@ -275,6 +309,9 @@ def test_empty_registry_has_no_responsible_shard():
 
 
 def register_two_followers(registry, shard_id):
+    if len(registry.get_replicas(shard_id)) == 3:
+        return
+
     for replica_number in (2, 3):
         registry.register(
             ShardRegistration(
@@ -458,11 +495,23 @@ def test_quorum_read_fails_when_leader_is_unavailable(routing_setup):
 
 
 def test_quorum_read_fails_when_group_does_not_have_three_replicas(
-    routing_setup,
 ):
     from app.services.record_errors import ShardUnavailableError
 
-    _, _, client, backend = routing_setup
+    registry = ShardRegistry()
+    registry.register(
+        ShardRegistration(
+            shardId="shard-1",
+            replicaId="replica-1",
+            role="leader",
+            baseUrl="http://127.0.0.1:8001",
+        )
+    )
+    client = FakeShardClient()
+    backend = RoutingRecordBackend(
+        router=ShardRouter(registry),
+        client=client,
+    )
 
     with pytest.raises(ShardUnavailableError):
         backend.read("Users", "user-incomplete")

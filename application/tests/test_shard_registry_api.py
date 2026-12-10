@@ -2,8 +2,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.observability.metrics import SHARD_REPLICA_COUNT
-from app.services.shard_registry import shard_registry
+from app.observability.metrics import (
+    ACTIVE_SHARD_GROUP_COUNT,
+    SHARD_GROUP_LIFECYCLE_COUNT,
+    SHARD_REPLICA_COUNT,
+)
+from app.services.shard_registry import ShardGroupLifecycle, shard_registry
 
 
 @pytest.fixture(autouse=True)
@@ -270,3 +274,24 @@ def test_registration_updates_shard_replica_metrics(client):
         )._value.get()
         == 2
     )
+
+
+def test_lifecycle_metrics_track_active_and_initializing_groups(client):
+    register_replica(client, "shard-lifecycle", "leader", "leader", 8201)
+    register_replica(client, "shard-lifecycle", "follower-1", "follower", 8202)
+    register_replica(client, "shard-lifecycle", "follower-2", "follower", 8203)
+
+    assert SHARD_GROUP_LIFECYCLE_COUNT.labels(
+        state=ShardGroupLifecycle.INITIALIZING.value
+    )._value.get() == 1
+    assert ACTIVE_SHARD_GROUP_COUNT._value.get() == 0
+
+    shard_registry.set_lifecycle_state(
+        "shard-lifecycle",
+        ShardGroupLifecycle.ACTIVE,
+    )
+    response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert ACTIVE_SHARD_GROUP_COUNT._value.get() == 1
+    assert 'state="ACTIVE"} 1.0' in response.text

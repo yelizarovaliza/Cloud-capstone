@@ -303,6 +303,8 @@ def test_membership_and_lifecycle_survive_registry_restart(tmp_path):
         ShardGroupLifecycle.INITIALIZING
     )
     registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.ACTIVE)
+    registry.set_target_topology(("shard-1",))
+    registry.commit_target_topology()
     registry.close()
 
     restored = ShardRegistry(database_path)
@@ -315,6 +317,7 @@ def test_membership_and_lifecycle_survive_registry_restart(tmp_path):
         replica.replica_id for replica in restored.get_replicas("shard-1")
     } == {"replica-1", "replica-2", "replica-3"}
     assert len(restored.get_all()) == 1
+    assert restored.get_topology("committed") == ("shard-1",)
     restored.close()
 
 

@@ -20,9 +20,9 @@
 - [ ] 2.4 Support registration of additional logical shard groups.
 - [x] 2.5 Validate complete Leader and Follower registration.
 - [ ] 2.6 Implement shard group readiness checks.
-- [ ] 2.7 Extend the Router to distinguish committed and target topology.
-- [ ] 2.8 Add active logical shard group metrics.
-- [ ] 2.9 Add unit and integration tests for dynamic membership.
+- [x] 2.7 Extend the Router to distinguish committed and target topology.
+- [x] 2.8 Add active logical shard group metrics.
+- [x] 2.9 Add unit and integration tests for dynamic membership.
 
 ## 3. Local Shard Group Provisioning
 

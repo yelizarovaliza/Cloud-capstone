@@ -6,7 +6,7 @@ from app.main import app as coordinator_app
 from app.services.record_service import record_service
 from app.services.routing_record_backend import RoutingRecordBackend
 from app.services.shard_client import ShardHttpClient
-from app.services.shard_registry import shard_registry
+from app.services.shard_registry import ShardGroupLifecycle, shard_registry
 from app.services.shard_router import ShardRouter
 from app.services.table_registry import table_registry
 from app.shard.main import app as shard_app
@@ -91,6 +91,21 @@ def distributed_environment(tmp_path, monkeypatch):
                     )
                     assert follower_response.status_code == 201
 
+                for replica_number in (2, 3):
+                    unavailable_response = coordinator_client.post(
+                        "/v1/internal/shards/register",
+                        json={
+                            "shardId": unavailable_shard_id,
+                            "replicaId": f"replica-2-follower-{replica_number}",
+                            "role": "follower",
+                            "baseUrl": (
+                                "http://shard-2-follower-"
+                                f"{replica_number}:82{replica_number}0"
+                            ),
+                        },
+                    )
+                    assert unavailable_response.status_code == 201
+
                 registration_response = coordinator_client.post(
                     "/v1/internal/shards/register",
                     json={
@@ -102,6 +117,18 @@ def distributed_environment(tmp_path, monkeypatch):
                 )
 
                 assert registration_response.status_code == 201
+                shard_registry.set_lifecycle_state(
+                    live_shard_id,
+                    ShardGroupLifecycle.ACTIVE,
+                )
+                shard_registry.set_lifecycle_state(
+                    unavailable_shard_id,
+                    ShardGroupLifecycle.ACTIVE,
+                )
+                shard_registry.set_target_topology(
+                    (live_shard_id, unavailable_shard_id)
+                )
+                shard_registry.commit_target_topology()
 
                 calls = []
 

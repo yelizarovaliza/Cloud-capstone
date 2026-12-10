@@ -2,7 +2,7 @@ from threading import RLock
 
 from app.schemas.shard import ShardRegistration
 from app.services.consistent_hash import ConsistentHashRing
-from app.services.shard_registry import ShardRegistry
+from app.services.shard_registry import ShardGroupLifecycle, ShardRegistry
 
 
 class NoRegisteredShardsError(Exception):
@@ -10,7 +10,7 @@ class NoRegisteredShardsError(Exception):
 
 
 class ShardRouter:
-    """Resolves the responsible Shard using the current registry."""
+    """Resolves keys using only the committed, eligible shard topology."""
 
     def __init__(
         self,
@@ -33,11 +33,11 @@ class ShardRouter:
     ) -> ShardRegistration:
         """Return the current registration of the responsible Shard."""
 
-        registrations = self.registry.get_all()
+        registrations = self.registry.get_committed_leaders()
 
         if not registrations:
             raise NoRegisteredShardsError(
-                "No Shards are registered with the Coordinator."
+                "No ACTIVE Shard groups are present in committed topology."
             )
 
         registrations_by_id = {
@@ -63,7 +63,16 @@ class ShardRouter:
                 partition_key,
             )
 
-        return registrations_by_id[shard_id]
+        registration = registrations_by_id[shard_id]
+        if (
+            self.registry.get_lifecycle_state(shard_id)
+            != ShardGroupLifecycle.ACTIVE
+        ):
+            raise NoRegisteredShardsError(
+                f"Committed Shard group '{shard_id}' is not ACTIVE."
+            )
+
+        return registration
 
     @property
     def ring(self) -> ConsistentHashRing:
