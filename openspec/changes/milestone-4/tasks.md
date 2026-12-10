@@ -2,12 +2,12 @@
 
 ## 1. Specification and Architecture
 
-- [ ] 1.1 Review the existing M2 and M3 implementation before changing code.
-- [ ] 1.2 Approve the M4 proposal and design.
-- [ ] 1.3 Create ADR-011 for observability metrics, SLOs, and alert thresholds.
-- [ ] 1.4 Create ADR-012 for record versioning and LWW conflict resolution.
-- [ ] 1.5 Create ADR-013 for MCP tools, authorization, and agent autonomy boundaries.
-- [ ] 1.6 Validate the OpenSpec change.
+- [x] 1.1 Review the existing M2 and M3 implementation before changing code.
+- [x] 1.2 Approve the M4 proposal and design.
+- [x] 1.3 Create ADR-011 for observability metrics, SLOs, and alert thresholds.
+- [x] 1.4 Create ADR-012 for record versioning and LWW conflict resolution.
+- [x] 1.5 Create ADR-013 for MCP tools, authorization, and agent autonomy boundaries.
+- [x] 1.6 Validate the OpenSpec change.
 
 ## 2. Observability
 

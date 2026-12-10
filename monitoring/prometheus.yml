@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: coordinator
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - coordinator:8000
+
+  - job_name: shards
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - shard-leader:8000
+          - shard-follower-1:8000
+          - shard-follower-2:8000

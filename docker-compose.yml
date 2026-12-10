@@ -1,0 +1,110 @@
+services:
+  coordinator:
+    build:
+      context: ./application
+    container_name: capstone-coordinator
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  shard-leader:
+    build:
+      context: ./application
+    container_name: capstone-shard-leader
+    command: uvicorn app.shard.main:app --host 0.0.0.0 --port 8000
+    environment:
+      SHARD_ID: shard-1
+      SHARD_REPLICA_ID: replica-1
+      SHARD_ROLE: leader
+      SHARD_BASE_URL: http://shard-leader:8000
+      COORDINATOR_URL: http://coordinator:8000
+      SHARD_DB_PATH: /data/leader.sqlite3
+    volumes:
+      - shard_leader_data:/data
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    restart: unless-stopped
+
+  shard-follower-1:
+    build:
+      context: ./application
+    container_name: capstone-shard-follower-1
+    command: uvicorn app.shard.main:app --host 0.0.0.0 --port 8000
+    environment:
+      SHARD_ID: shard-1
+      SHARD_REPLICA_ID: replica-2
+      SHARD_ROLE: follower
+      SHARD_BASE_URL: http://shard-follower-1:8000
+      COORDINATOR_URL: http://coordinator:8000
+      SHARD_DB_PATH: /data/follower.sqlite3
+    volumes:
+      - shard_follower_1_data:/data
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    restart: unless-stopped
+
+  shard-follower-2:
+    build:
+      context: ./application
+    container_name: capstone-shard-follower-2
+    command: uvicorn app.shard.main:app --host 0.0.0.0 --port 8000
+    environment:
+      SHARD_ID: shard-1
+      SHARD_REPLICA_ID: replica-3
+      SHARD_ROLE: follower
+      SHARD_BASE_URL: http://shard-follower-2:8000
+      COORDINATOR_URL: http://coordinator:8000
+      SHARD_DB_PATH: /data/follower.sqlite3
+    volumes:
+      - shard_follower_2_data:/data
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: capstone-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - coordinator
+      - shard-leader
+      - shard-follower-1
+      - shard-follower-2
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: capstone-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  shard_leader_data:
+  shard_follower_1_data:
+  shard_follower_2_data:
+  prometheus_data:
+  grafana_data:

@@ -642,6 +642,22 @@ class SQLiteRecordStore:
                 raise
 
         return True
+    
+    def get_last_offset(self, shard_id: str) -> int:
+        """Return the latest persisted replication offset without modifying it."""
+
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                """
+                SELECT MAX(offset)
+                FROM replication_log
+                WHERE shard_id = ?
+                """,
+                (shard_id,),
+            ).fetchone()
+
+        return row[0] if row is not None and row[0] is not None else 0
+
 
     def get_next_offset(self, shard_id: str) -> int:
         """Atomically allocate the next offset for a logical shard."""

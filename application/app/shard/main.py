@@ -10,7 +10,7 @@ from app.shard.registration import register_with_coordinator
 from app.shard.routes.records import router as records_router
 from app.shard.routes.replication import router as replication_router
 from app.storage.sqlite_record_store import SQLiteRecordStore
-
+from app.observability.metrics import install_metrics
 
 def required_env(name: str) -> str:
     value = os.getenv(name)
@@ -84,6 +84,7 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+install_metrics(app, service="shard")
 
 app.include_router(records_router)
 app.include_router(replication_router)

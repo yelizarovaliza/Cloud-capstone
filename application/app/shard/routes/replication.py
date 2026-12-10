@@ -39,3 +39,26 @@ def get_replication_events(
         record_store.shard_id,
         after_offset=after_offset,
     )
+
+@router.get(
+    "/status",
+    responses={
+        403: {
+            "description": "Only the leader can provide replication status."
+        }
+    },
+)
+def get_replication_status(request: Request):
+    if request.app.state.role != "leader":
+        return problem_response(
+            403,
+            "Forbidden",
+            "Only the leader can provide replication status.",
+        )
+
+    record_store = request.app.state.record_store
+
+    return {
+        "shardId": record_store.shard_id,
+        "lastOffset": record_store.get_last_offset(record_store.shard_id),
+    }
