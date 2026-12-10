@@ -9,6 +9,7 @@ from app.api.routes.records import router as records_router
 from app.core.config import settings
 from app.api.routes.shards import router as shards_router
 from app.observability.metrics import install_metrics
+from app.observability.logging import install_request_logging
 
 app = FastAPI(
     title=settings.app_name,
@@ -16,6 +17,7 @@ app = FastAPI(
     description="A lightweight distributed key-value store.",
 )
 install_metrics(app, service="coordinator")
+install_request_logging(app, service="coordinator")
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(

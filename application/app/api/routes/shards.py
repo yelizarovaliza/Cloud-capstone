@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Response, status
 
 from app.api.routes.tables import problem_response
+from app.observability.metrics import SHARD_REPLICA_COUNT
 from app.schemas.shard import (
     ShardRegistration,
     ShardRegistrationResult,
@@ -56,6 +57,16 @@ def register_shard(
         )
 
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+
+    replicas = shard_registry.get_replicas(registration.shard_id)
+    for role in ("leader", "follower"):
+        replica_count = sum(
+            replica.role == role for replica in replicas
+        )
+        SHARD_REPLICA_COUNT.labels(
+            shard_id=registration.shard_id,
+            role=role,
+        ).set(replica_count)
 
     return ShardRegistrationResult(
         shardId=registration.shard_id,

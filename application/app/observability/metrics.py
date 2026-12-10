@@ -41,6 +41,13 @@ REPLICATION_LAG = Gauge(
     registry=REGISTRY,
 )
 
+SHARD_REPLICA_COUNT = Gauge(
+    "shard_replica_count",
+    "Number of registered replicas per logical shard and role.",
+    ["shard_id", "role"],
+    registry=REGISTRY,
+)
+
 
 def install_metrics(app, service: str) -> None:
     """Install HTTP metrics middleware and expose the Prometheus endpoint."""

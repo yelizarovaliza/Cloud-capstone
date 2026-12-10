@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.observability.metrics import SHARD_REPLICA_COUNT
 from app.services.shard_registry import shard_registry
 
 
@@ -248,3 +249,24 @@ def test_get_replicas_returns_404_for_unknown_shard_group(client):
 
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("application/problem+json")
+
+
+def test_registration_updates_shard_replica_metrics(client):
+    register_replica(client, "shard-metrics", "replica-1", "leader", 8101)
+    register_replica(client, "shard-metrics", "replica-2", "follower", 8102)
+    register_replica(client, "shard-metrics", "replica-3", "follower", 8103)
+
+    assert (
+        SHARD_REPLICA_COUNT.labels(
+            shard_id="shard-metrics",
+            role="leader",
+        )._value.get()
+        == 1
+    )
+    assert (
+        SHARD_REPLICA_COUNT.labels(
+            shard_id="shard-metrics",
+            role="follower",
+        )._value.get()
+        == 2
+    )
