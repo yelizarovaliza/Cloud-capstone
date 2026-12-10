@@ -587,3 +587,38 @@ The current repository provides a validated Terraform baseline and supporting do
 **Milestone:** 1 — AWS Infrastructure Foundation  
 **Region:** `us-east-1`  
 **Infrastructure as Code:** Terraform
+
+## Milestone 4 — Observability, Recovery, Versioning, and MCP
+
+Milestone 4 adds local monitoring with Prometheus and Grafana, failure
+detection and recovery verification, record versioning with deterministic
+Last-Write-Wins conflict resolution, and an MCP server with permission-based
+access to the Coordinator API.
+
+### Local stack
+
+```powershell
+docker compose up -d --build
+docker compose ps
+```
+
+- Coordinator API: http://localhost:8000
+- Prometheus: http://localhost:9090
+- Grafana: http://localhost:3000
+
+The local Compose stack contains the Coordinator, one Shard Leader, two
+Shard Followers, Prometheus, and Grafana. The MCP server is started
+separately as a local STDIO process.
+
+### Documentation
+
+- [M4 architecture](docs/architecture/milestone-4-architecture.md)
+- [Monitoring and SLOs](docs/observability/monitoring-and-slos.md)
+- [Record versioning and LWW](docs/architecture/record-versioning-and-lww.md)
+- [MCP server and authorization](docs/testing/mcp-server.md)
+- [M4 local runbook](docs/testing/milestone-4-local-runbook.md)
+- [Failure detection and recovery](docs/testing/failure-detection-and-recovery.md)
+- [AI-assisted architecture review](ai-architecture-review.md)
+
+M4 is verified locally. This repository documentation does not claim an
+M4 AWS deployment.

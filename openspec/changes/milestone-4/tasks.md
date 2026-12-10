@@ -60,13 +60,13 @@
 
 ## 6. Documentation and Final Verification
 
-- [ ] 6.1 Update the M4 architecture documentation.
-- [ ] 6.2 Document metrics, dashboards, alerts, and SLOs.
-- [ ] 6.3 Document LWW versioning and conflict behavior.
-- [ ] 6.4 Document MCP tools, schemas, authorization, and restrictions.
-- [ ] 6.5 Document how to start and verify the M4 stack.
-- [ ] 6.6 Update the repository README with M4 setup and demonstration steps.
-- [ ] 6.7 Run the complete automated test suite.
-- [ ] 6.8 Run the local end-to-end demonstration.
-- [ ] 6.9 Record the AI architecture critique and responses to 2-3 recommendations.
-- [ ] 6.10 Review the final implementation against all M4 requirements.
+- [x] 6.1 Update the M4 architecture documentation.
+- [x] 6.2 Document metrics, dashboards, alerts, and SLOs.
+- [x] 6.3 Document LWW versioning and conflict behavior.
+- [x] 6.4 Document MCP tools, schemas, authorization, and restrictions.
+- [x] 6.5 Document how to start and verify the M4 stack.
+- [x] 6.6 Update the repository README with M4 setup and demonstration steps.
+- [x] 6.7 Run the complete automated test suite.
+- [x] 6.8 Run the local end-to-end demonstration.
+- [x] 6.9 Record the AI architecture critique and responses to 2-3 recommendations.
+- [x] 6.10 Review the final implementation against all M4 requirements.
