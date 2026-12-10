@@ -3,8 +3,8 @@ import hashlib
 import pytest
 
 from app.services.consistent_hash import (
-    ConsistentHashRing,
     DEFAULT_VIRTUAL_NODES,
+    ConsistentHashRing,
     EmptyHashRingError,
 )
 

@@ -46,17 +46,17 @@
 
 ## 5. MCP Server
 
-- [ ] 5.1 Add an MCP server that communicates with the existing Coordinator API.
-- [ ] 5.2 Implement the EXISTS tool with an input schema.
-- [ ] 5.3 Implement the CREATE tool with an input schema.
-- [ ] 5.4 Implement the READ tool with an input schema.
-- [ ] 5.5 Implement the DELETE tool with an input schema.
-- [ ] 5.6 Validate tool inputs and return predictable errors.
-- [ ] 5.7 Implement authorization for read, write, and delete operations.
-- [ ] 5.8 Ensure destructive operations are not implicitly authorized.
-- [ ] 5.9 Treat stored record content as untrusted data.
-- [ ] 5.10 Add MCP tool and authorization tests.
-- [ ] 5.11 Verify the server using an MCP-compatible client.
+- [x] 5.1 Add an MCP server that communicates with the existing Coordinator API.
+- [x] 5.2 Implement the EXISTS tool with an input schema.
+- [x] 5.3 Implement the CREATE tool with an input schema.
+- [x] 5.4 Implement the READ tool with an input schema.
+- [x] 5.5 Implement the DELETE tool with an input schema.
+- [x] 5.6 Validate tool inputs and return predictable errors.
+- [x] 5.7 Implement authorization for read, write, and delete operations.
+- [x] 5.8 Ensure destructive operations are not implicitly authorized.
+- [x] 5.9 Treat stored record content as untrusted data.
+- [x] 5.10 Add MCP tool and authorization tests.
+- [x] 5.11 Verify the server using an MCP-compatible client.
 
 ## 6. Documentation and Final Verification
 

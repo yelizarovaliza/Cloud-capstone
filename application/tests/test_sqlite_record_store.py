@@ -515,10 +515,13 @@ def test_new_record_versions_are_distinct_from_offsets_and_monotonic(store):
     assert [event.offset for event in events] == [1, 2]
     assert [event.version for event in events] == [1, 2]
     assert all(event.record_version.writer_id == "shard-1" for event in events)
-    assert compare_versions(
-        events[1].record_version,
-        events[0].record_version,
-    ) == 1
+    assert (
+        compare_versions(
+            events[1].record_version,
+            events[0].record_version,
+        )
+        == 1
+    )
 
 
 def test_record_version_increases_after_delete_and_recreate(store):

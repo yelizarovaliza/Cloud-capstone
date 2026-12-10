@@ -121,8 +121,9 @@ def test_internal_replica_registration_contract_matches_implementation():
     }
     assert registration["properties"]["role"]["enum"] == ["leader", "follower"]
     assert set(runtime_registration["required"]) == set(registration["required"])
-    assert runtime_registration["properties"]["role"]["enum"] == (
-        registration["properties"]["role"]["enum"]
+    assert (
+        runtime_registration["properties"]["role"]["enum"]
+        == (registration["properties"]["role"]["enum"])
     )
     assert registration["properties"]["replicaId"] == {
         "type": "string",
@@ -135,20 +136,16 @@ def test_internal_replica_registration_contract_matches_implementation():
     assert path in runtime["paths"]
     approved_operation = approved["paths"][path]["get"]
     runtime_operation = runtime["paths"][path]["get"]
-    assert set(approved_operation["responses"]) == set(
-        runtime_operation["responses"]
-    )
+    assert set(approved_operation["responses"]) == set(runtime_operation["responses"])
     assert set(approved_operation["responses"]) == {"200", "404"}
     assert (
-        approved_operation["responses"]["200"]["content"]["application/json"][
-            "schema"
-        ]["items"]["$ref"]
+        approved_operation["responses"]["200"]["content"]["application/json"]["schema"][
+            "items"
+        ]["$ref"]
         == "#/components/schemas/ShardRegistration"
     )
     runtime_schema = runtime_operation["responses"]["200"]["content"][
         "application/json"
     ]["schema"]
     assert runtime_schema["type"] == "array"
-    assert runtime_schema["items"]["$ref"] == (
-        "#/components/schemas/ShardRegistration"
-    )
+    assert runtime_schema["items"]["$ref"] == ("#/components/schemas/ShardRegistration")

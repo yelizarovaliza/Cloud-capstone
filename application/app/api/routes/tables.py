@@ -4,7 +4,6 @@ from fastapi.responses import JSONResponse
 from app.schemas.table import TABLE_NAME_PATTERN, TableDefinition
 from app.services.table_registry import table_registry
 
-
 router = APIRouter(prefix="/v1/tables", tags=["Tables"])
 
 

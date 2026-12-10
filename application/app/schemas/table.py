@@ -2,7 +2,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
 TABLE_NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_-]*$"
 
 

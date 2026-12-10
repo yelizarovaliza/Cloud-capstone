@@ -164,9 +164,7 @@ def test_forwards_trace_id_to_shard():
     token = trace_id_context.set(trace_id)
 
     try:
-        client = ShardHttpClient(
-            transport=httpx.MockTransport(handler)
-        )
+        client = ShardHttpClient(transport=httpx.MockTransport(handler))
         client.read(
             "http://127.0.0.1:8001",
             "Users",

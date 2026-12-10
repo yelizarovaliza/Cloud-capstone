@@ -1,8 +1,8 @@
 from threading import RLock
 
+from app.schemas.shard import ShardRegistration
 from app.services.consistent_hash import ConsistentHashRing
 from app.services.shard_registry import ShardRegistry
-from app.schemas.shard import ShardRegistration
 
 
 class NoRegisteredShardsError(Exception):

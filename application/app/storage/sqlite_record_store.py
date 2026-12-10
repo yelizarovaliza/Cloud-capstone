@@ -93,9 +93,7 @@ class SQLiteRecordStore:
                     WHERE table_name = ? AND partition_key = ?
                     """,
                     (
-                        legacy_record_version(version).model_dump_json(
-                            by_alias=True
-                        ),
+                        legacy_record_version(version).model_dump_json(by_alias=True),
                         table_name,
                         partition_key,
                     ),
@@ -127,9 +125,7 @@ class SQLiteRecordStore:
                     (
                         table_name,
                         partition_key,
-                        legacy_record_version(1).model_dump_json(
-                            by_alias=True
-                        ),
+                        legacy_record_version(1).model_dump_json(by_alias=True),
                         value_json,
                     ),
                 )
@@ -371,10 +367,9 @@ class SQLiteRecordStore:
 
     def append_event(self, event: ReplicationEvent) -> None:
         """Append one replication event without modifying existing entries."""
-        with closing(self._connect()) as connection:
-            with connection:
-                connection.execute(
-                    """
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                """
                     INSERT INTO replication_log (
                         shard_id,
                         event_id,
@@ -383,13 +378,13 @@ class SQLiteRecordStore:
                     )
                     VALUES (?, ?, ?, ?)
                     """,
-                    (
-                        event.shard_id,
-                        str(event.event_id),
-                        event.offset,
-                        event.model_dump_json(by_alias=True),
-                    ),
-                )
+                (
+                    event.shard_id,
+                    str(event.event_id),
+                    event.offset,
+                    event.model_dump_json(by_alias=True),
+                ),
+            )
 
     def get_events(
         self,
@@ -797,7 +792,7 @@ class SQLiteRecordStore:
                 raise
 
         return True
-    
+
     def get_last_offset(self, shard_id: str) -> int:
         """Return the latest persisted replication offset without modifying it."""
 
@@ -812,7 +807,6 @@ class SQLiteRecordStore:
             ).fetchone()
 
         return row[0] if row is not None and row[0] is not None else 0
-
 
     def get_next_offset(self, shard_id: str) -> int:
         """Atomically allocate the next offset for a logical shard."""

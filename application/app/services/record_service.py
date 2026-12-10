@@ -7,6 +7,8 @@ from app.services.record_errors import (
 )
 from app.services.routing_record_backend import RoutingRecordBackend
 
+__all__ = ["RecordAlreadyExistsError"]
+
 
 class RecordBackend(Protocol):
     """Interface for record storage and Shard routing."""

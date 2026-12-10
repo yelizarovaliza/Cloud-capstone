@@ -4,12 +4,12 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from app.api.routes.health import router as health_router
-from app.api.routes.tables import router as tables_router
 from app.api.routes.records import router as records_router
-from app.core.config import settings
 from app.api.routes.shards import router as shards_router
-from app.observability.metrics import install_metrics
+from app.api.routes.tables import router as tables_router
+from app.core.config import settings
 from app.observability.logging import install_request_logging
+from app.observability.metrics import install_metrics
 
 app = FastAPI(
     title=settings.app_name,
@@ -18,6 +18,7 @@ app = FastAPI(
 )
 install_metrics(app, service="coordinator")
 install_request_logging(app, service="coordinator")
+
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(

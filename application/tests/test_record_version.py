@@ -1,4 +1,3 @@
-
 from datetime import UTC, datetime
 
 import pytest
@@ -18,9 +17,7 @@ def test_version_normalizes_timestamp_to_utc():
         writerId="shard-1/replica-1",
     )
 
-    assert version.timestamp == datetime(
-        2026, 12, 10, 10, 0, tzinfo=UTC
-    )
+    assert version.timestamp == datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
 
 
 def test_version_requires_timezone():
@@ -69,10 +66,7 @@ def test_equal_versions_compare_as_equal():
 
 def test_legacy_record_version_is_deterministic_and_non_negative():
     assert legacy_record_version(5) == legacy_record_version(5)
-    assert (
-        legacy_record_version(-1).timestamp
-        == legacy_record_version(0).timestamp
-    )
+    assert legacy_record_version(-1).timestamp == legacy_record_version(0).timestamp
     assert legacy_record_version(5).writer_id == "legacy"
 
 

@@ -60,9 +60,7 @@ def register_shard(
 
     replicas = shard_registry.get_replicas(registration.shard_id)
     for role in ("leader", "follower"):
-        replica_count = sum(
-            replica.role == role for replica in replicas
-        )
+        replica_count = sum(replica.role == role for replica in replicas)
         SHARD_REPLICA_COUNT.labels(
             shard_id=registration.shard_id,
             role=role,

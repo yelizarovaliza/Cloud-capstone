@@ -1,7 +1,6 @@
 from bisect import bisect_left
 from hashlib import sha256
 
-
 DEFAULT_VIRTUAL_NODES = 128
 
 

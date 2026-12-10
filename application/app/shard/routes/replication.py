@@ -40,13 +40,10 @@ def get_replication_events(
         after_offset=after_offset,
     )
 
+
 @router.get(
     "/status",
-    responses={
-        403: {
-            "description": "Only the leader can provide replication status."
-        }
-    },
+    responses={403: {"description": "Only the leader can provide replication status."}},
 )
 def get_replication_status(request: Request):
     if request.app.state.role != "leader":

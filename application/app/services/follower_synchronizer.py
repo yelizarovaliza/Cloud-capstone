@@ -1,4 +1,3 @@
-
 import asyncio
 import logging
 from urllib.parse import quote
@@ -68,8 +67,7 @@ class FollowerSynchronizer:
             raise TypeError("Coordinator returned an invalid replica list.")
 
         registrations = [
-            ShardRegistration.model_validate(item)
-            for item in registration_payload
+            ShardRegistration.model_validate(item) for item in registration_payload
         ]
 
         leader = next(
@@ -118,10 +116,7 @@ class FollowerSynchronizer:
         if not isinstance(event_payload, list):
             raise TypeError("Leader returned an invalid replication event list.")
 
-        events = [
-            ReplicationEvent.model_validate(item)
-            for item in event_payload
-        ]
+        events = [ReplicationEvent.model_validate(item) for item in event_payload]
 
         applied_count = 0
 
