@@ -487,6 +487,72 @@ class ShardRegistry:
             )
             return ShardGroupLifecycle.ACTIVE
 
+    def bootstrap_committed_topology(self, shard_id: str) -> bool:
+        """
+        Add the first ACTIVE shard group to the initial committed topology.
+
+        Existing committed topology is never modified by this operation.
+        Returns True if the initial topology was created.
+        """
+        with self._lock, self._write_transaction() as connection:
+            committed = connection.execute(
+                """
+                SELECT 1
+                FROM shard_topology_members
+                WHERE topology = 'committed'
+                LIMIT 1
+                """
+            ).fetchone()
+
+            if committed is not None:
+                return False
+
+            group = connection.execute(
+                """
+                SELECT lifecycle_state
+                FROM shard_groups
+                WHERE shard_id = ?
+                """,
+                (shard_id,),
+            ).fetchone()
+
+            if (
+                group is None
+                or group["lifecycle_state"] != ShardGroupLifecycle.ACTIVE.value
+            ):
+                raise InvalidShardTopologyError(
+                    f"Shard group '{shard_id}' must be ACTIVE "
+                    "before topology bootstrap."
+                )
+
+            leader = connection.execute(
+                """
+                SELECT 1
+                FROM shard_replicas
+                WHERE shard_id = ? AND role = 'leader'
+                """,
+                (shard_id,),
+            ).fetchone()
+
+            if leader is None:
+                raise InvalidShardTopologyError(
+                    f"Shard group '{shard_id}' has no registered Leader."
+                )
+
+            connection.execute(
+                """
+                INSERT INTO shard_topology_members (
+                    topology,
+                    shard_id,
+                    ordinal
+                )
+                VALUES ('committed', ?, 0)
+                """,
+                (shard_id,),
+            )
+
+        return True
+
     def get_topology(self, topology: str = "committed") -> tuple[str, ...]:
         if topology not in {"committed", "target"}:
             raise ValueError("topology must be 'committed' or 'target'.")

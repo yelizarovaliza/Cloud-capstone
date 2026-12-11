@@ -57,7 +57,18 @@ async def activate_shard_group(
     if not result.ready:
         raise ShardGroupNotReadyError(shard_id, result)
 
-    return registry.activate_group(shard_id, replicas)
+    state = registry.activate_group(shard_id, replicas)
+
+    if state == ShardGroupLifecycle.ACTIVE:
+        created = registry.bootstrap_committed_topology(shard_id)
+
+        if created:
+            logger.info(
+                "Shard group %s bootstrapped as the initial committed topology.",
+                shard_id,
+            )
+
+    return state
 
 
 async def reconcile_initializing_shard_groups(

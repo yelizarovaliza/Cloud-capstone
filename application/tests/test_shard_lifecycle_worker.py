@@ -91,6 +91,7 @@ def test_worker_retries_until_all_replicas_are_ready():
             assert registry.get_lifecycle_state("shard-1") == (
                 ShardGroupLifecycle.ACTIVE
             )
+            assert registry.get_topology("committed") == ("shard-1",)
         finally:
             worker.cancel()
 
@@ -129,6 +130,7 @@ def test_worker_does_not_activate_group_with_unready_replicas():
             assert registry.get_lifecycle_state("shard-1") == (
                 ShardGroupLifecycle.INITIALIZING
             )
+            assert registry.get_topology("committed") == ()
         finally:
             worker.cancel()
 

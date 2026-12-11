@@ -17,9 +17,9 @@
 - [x] 2.1 Extend the Shard Registry to support logical shard group lifecycle states.
 - [x] 2.2 Introduce persistent shard membership metadata.
 - [x] 2.3 Restore shard membership after Coordinator restart.
-- [ ] 2.4 Support registration of additional logical shard groups.
+- [x] 2.4 Support registration of additional logical shard groups.
 - [x] 2.5 Validate complete Leader and Follower registration.
-- [ ] 2.6 Implement shard group readiness checks.
+- [x] 2.6 Implement shard group readiness checks.
 - [x] 2.7 Extend the Router to distinguish committed and target topology.
 - [x] 2.8 Add active logical shard group metrics.
 - [x] 2.9 Add unit and integration tests for dynamic membership.

@@ -191,6 +191,29 @@ def test_registering_new_group_does_not_change_committed_topology(registry):
     assert registry.get_lifecycle_state("shard-2") == (ShardGroupLifecycle.ACTIVE)
 
 
+def test_first_active_group_bootstraps_committed_topology(registry):
+    register_active_group(registry, "shard-1", 8001)
+
+    created = registry.bootstrap_committed_topology("shard-1")
+
+    assert created is True
+    assert registry.get_topology("committed") == ("shard-1",)
+    assert registry.get_topology("target") == ()
+
+
+def test_bootstrapping_another_group_does_not_change_committed_topology(
+    registry,
+):
+    register_active_group(registry, "shard-1", 8001)
+    register_active_group(registry, "shard-2", 8011)
+
+    assert registry.bootstrap_committed_topology("shard-1") is True
+    assert registry.bootstrap_committed_topology("shard-2") is False
+
+    assert registry.get_topology("committed") == ("shard-1",)
+    assert registry.get_topology("target") == ()
+
+
 def test_target_topology_supports_multiple_groups_without_early_cutover(
     registry,
 ):
