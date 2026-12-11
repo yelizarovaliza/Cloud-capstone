@@ -312,7 +312,7 @@ def test_commit_verified_migration_updates_committed_topology():
 
     service = ShardMigrationCatchUp(migration_registry)
 
-    committed = service.commit_verified_migration(
+    committed = service._commit_verified_migration(
         job.migration_id,
         shard_registry,
     )
@@ -340,7 +340,7 @@ def test_commit_verified_migration_rejects_wrong_status():
     service = ShardMigrationCatchUp(migration_registry)
 
     with pytest.raises(MigrationCatchUpError, match="VERIFYING"):
-        service.commit_verified_migration(job.migration_id, shard_registry)
+        service._commit_verified_migration(job.migration_id, shard_registry)
 
     assert shard_registry.get_topology("committed") == ("source",)
 
@@ -365,7 +365,7 @@ def test_commit_verified_migration_rejects_failed_verification():
     service = ShardMigrationCatchUp(migration_registry)
 
     with pytest.raises(MigrationCatchUpError, match="verification"):
-        service.commit_verified_migration(job.migration_id, shard_registry)
+        service._commit_verified_migration(job.migration_id, shard_registry)
 
     assert shard_registry.get_topology("committed") == ("source",)
     assert migration_registry.get_job(job.migration_id).status == (
@@ -388,7 +388,7 @@ def test_commit_verified_migration_rejects_missing_destination():
     service = ShardMigrationCatchUp(migration_registry)
 
     with pytest.raises(MigrationCatchUpError, match="Destination shard"):
-        service.commit_verified_migration(job.migration_id, shard_registry)
+        service._commit_verified_migration(job.migration_id, shard_registry)
 
     assert shard_registry.get_topology("committed") == ("source",)
 
@@ -450,3 +450,131 @@ def test_failed_catch_up_can_be_retried(tmp_path, monkeypatch):
     assert result.records_processed == 1
     assert destination.read("users", "user-1").value == {"name": "Alice"}
     assert registry.get_job(job.migration_id).status == MigrationStatus.CATCHING_UP
+
+
+def test_finalize_migration_catches_up_verifies_and_commits(tmp_path):
+    source = create_store(tmp_path, "source")
+    destination = create_store(tmp_path, "destination")
+
+    source.create("users", "user-1", {"name": "Before migration"})
+    snapshot = source.create_snapshot()
+
+    for state in snapshot.states:
+        destination.import_migration_state(state)
+
+    migration_registry = ShardMigrationRegistry()
+    job = create_migration(
+        migration_registry,
+        "source",
+        "destination",
+        snapshot.snapshot_offset,
+    )
+
+    source.create("users", "user-2", {"name": "After snapshot"})
+
+    shard_registry = ShardRegistry()
+    register_active_group(shard_registry, "source", 8501)
+    register_active_group(shard_registry, "destination", 8511)
+    shard_registry.bootstrap_committed_topology("source")
+    shard_registry.set_target_topology(("source", "destination"))
+
+    class FakeBackend:
+        def create(self, table_name, partition_key, value):
+            return True
+
+        def delete(self, table_name, partition_key):
+            return True
+
+    record_service = RecordService(FakeBackend())
+    migration_service = ShardMigrationCatchUp(migration_registry)
+
+    result, committed = migration_service.finalize_migration(
+        migration_id=job.migration_id,
+        source_store=source,
+        destination_store=destination,
+        moved_keys={
+            ("users", "user-1"),
+            ("users", "user-2"),
+        },
+        record_service=record_service,
+        shard_registry=shard_registry,
+    )
+
+    assert result.records_processed == 1
+    assert destination.read("users", "user-1").value == {"name": "Before migration"}
+    assert destination.read("users", "user-2").value == {"name": "After snapshot"}
+    assert committed == ("source", "destination")
+    assert shard_registry.get_topology("committed") == committed
+    assert shard_registry.get_topology("target") == ()
+    assert migration_registry.get_job(job.migration_id).status == (
+        MigrationStatus.COMPLETED
+    )
+
+
+def test_finalize_migration_keeps_old_topology_when_verification_fails(
+    tmp_path,
+    monkeypatch,
+):
+    source = create_store(tmp_path, "source")
+    destination = create_store(tmp_path, "destination")
+
+    source.create("users", "user-1", {"name": "Before migration"})
+    snapshot = source.create_snapshot()
+
+    for state in snapshot.states:
+        destination.import_migration_state(state)
+
+    migration_registry = ShardMigrationRegistry()
+    job = create_migration(
+        migration_registry,
+        "source",
+        "destination",
+        snapshot.snapshot_offset,
+    )
+
+    source.create("users", "user-2", {"name": "After snapshot"})
+
+    shard_registry = ShardRegistry()
+    register_active_group(shard_registry, "source", 8601)
+    register_active_group(shard_registry, "destination", 8611)
+    shard_registry.bootstrap_committed_topology("source")
+    shard_registry.set_target_topology(("source", "destination"))
+
+    class FakeBackend:
+        def create(self, table_name, partition_key, value):
+            return True
+
+        def delete(self, table_name, partition_key):
+            return True
+
+    record_service = RecordService(FakeBackend())
+    migration_service = ShardMigrationCatchUp(migration_registry)
+
+    monkeypatch.setattr(
+        migration_service,
+        "verify_destination",
+        lambda *args, **kwargs: False,
+    )
+
+    with pytest.raises(
+        MigrationCatchUpError,
+        match="Destination verification failed",
+    ):
+        migration_service.finalize_migration(
+            migration_id=job.migration_id,
+            source_store=source,
+            destination_store=destination,
+            moved_keys={
+                ("users", "user-1"),
+                ("users", "user-2"),
+            },
+            record_service=record_service,
+            shard_registry=shard_registry,
+        )
+
+    failed_job = migration_registry.get_job(job.migration_id)
+
+    assert failed_job.status == MigrationStatus.FAILED
+    assert failed_job.verification_passed is False
+    assert shard_registry.get_topology("committed") == ("source",)
+    assert shard_registry.get_topology("target") == ("source", "destination")

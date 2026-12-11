@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,32 @@ class Settings:
         "COORDINATOR_URL",
         "http://coordinator:8000",
     )
+
+    scale_up_p99_threshold_ms: int = field(
+        default_factory=lambda: int(
+            os.getenv("AUTOSCALING_SCALE_UP_P99_THRESHOLD_MS", "1000")
+        )
+    )
+    scale_down_p99_threshold_ms: int = field(
+        default_factory=lambda: int(
+            os.getenv("AUTOSCALING_SCALE_DOWN_P99_THRESHOLD_MS", "500")
+        )
+    )
+
+    def __post_init__(self) -> None:
+        thresholds = {
+            "scale_up_p99_threshold_ms": self.scale_up_p99_threshold_ms,
+            "scale_down_p99_threshold_ms": self.scale_down_p99_threshold_ms,
+        }
+
+        for name, value in thresholds.items():
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer.")
+
+        if self.scale_down_p99_threshold_ms >= self.scale_up_p99_threshold_ms:
+            raise ValueError(
+                "Scale-down p99 threshold must be lower than scale-up threshold."
+            )
 
 
 settings = Settings()

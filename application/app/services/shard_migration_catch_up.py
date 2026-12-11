@@ -147,15 +147,16 @@ class ShardMigrationCatchUp:
 
         return True
 
-    def final_catch_up_and_verify(
+    def finalize_migration(
         self,
         migration_id: str,
         source_store: SQLiteRecordStore,
         destination_store: SQLiteRecordStore,
         moved_keys: set[tuple[str, str]],
         record_service: RecordService,
-    ) -> MigrationCatchUpResult:
-        """Pause writes, catch up the source log, and verify destination state."""
+        shard_registry: ShardRegistry,
+    ) -> tuple[MigrationCatchUpResult, tuple[str, ...]]:
+        """Catch up, verify, and commit topology while writes are paused."""
 
         with record_service.pause_writes():
             try:
@@ -185,12 +186,18 @@ class ShardMigrationCatchUp:
                 if not passed:
                     raise MigrationCatchUpError("Destination verification failed.")
 
-                return result
+                committed_topology = self._commit_verified_migration(
+                    migration_id,
+                    shard_registry,
+                )
+
+                return result, committed_topology
 
             except Exception as error:
                 job = self.migration_registry.get_job(migration_id)
 
                 if job is not None and job.status in {
+                    MigrationStatus.COPYING,
                     MigrationStatus.CATCHING_UP,
                     MigrationStatus.VERIFYING,
                 }:
@@ -202,12 +209,12 @@ class ShardMigrationCatchUp:
 
                 raise
 
-    def commit_verified_migration(
+    def _commit_verified_migration(
         self,
         migration_id: str,
         shard_registry: ShardRegistry,
     ) -> tuple[str, ...]:
-        """Commit target topology only after successful migration verification."""
+        """Commit topology after successful verification."""
 
         job = self.migration_registry.get_job(migration_id)
 
