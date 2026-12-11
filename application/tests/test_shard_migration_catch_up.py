@@ -5,6 +5,7 @@ import pytest
 
 from app.schemas.record_response import ReplicaRecordState
 from app.schemas.record_version import RecordVersion
+from app.schemas.shard import ShardRegistration
 from app.services.record_service import RecordService
 from app.services.shard_migration_catch_up import (
     MigrationCatchUpError,
@@ -14,6 +15,7 @@ from app.services.shard_migration_registry import (
     MigrationStatus,
     ShardMigrationRegistry,
 )
+from app.services.shard_registry import ShardRegistry
 from app.storage.sqlite_record_store import SQLiteRecordStore
 
 
@@ -56,6 +58,48 @@ def test_catch_up_imports_events_after_snapshot(tmp_path):
     assert destination.read("users", "user-1").value == {"name": "Alice"}
     assert destination.read("users", "user-2").value == {"name": "Bob"}
     assert registry.get_job(job.migration_id).status == MigrationStatus.CATCHING_UP
+
+
+def register_active_group(
+    registry: ShardRegistry,
+    shard_id: str,
+    port_start: int,
+) -> None:
+    replicas = [
+        ("leader", f"{shard_id}-leader"),
+        ("follower", f"{shard_id}-follower-1"),
+        ("follower", f"{shard_id}-follower-2"),
+    ]
+
+    for offset, (role, replica_id) in enumerate(replicas):
+        registry.register(
+            ShardRegistration(
+                shardId=shard_id,
+                replicaId=replica_id,
+                role=role,
+                baseUrl=f"http://127.0.0.1:{port_start + offset}",
+            )
+        )
+
+    registry.activate_group(shard_id, registry.get_replicas(shard_id))
+
+
+def prepare_verified_migration(
+    migration_registry,
+    migration_id_source="source",
+    migration_id_destination="destination",
+):
+    job = migration_registry.create_job(
+        migration_id_source,
+        migration_id_destination,
+    )
+
+    migration_registry.transition(job.migration_id, MigrationStatus.COPYING)
+    migration_registry.transition(job.migration_id, MigrationStatus.CATCHING_UP)
+    migration_registry.transition(job.migration_id, MigrationStatus.VERIFYING)
+    migration_registry.set_verification_result(job.migration_id, True)
+
+    return job
 
 
 def test_catch_up_ignores_keys_that_do_not_move(tmp_path):
@@ -252,3 +296,98 @@ def test_verify_destination_fails_when_states_differ(tmp_path):
         destination_store,
         {("users", "user-1")},
     )
+
+
+def test_commit_verified_migration_updates_committed_topology():
+    shard_registry = ShardRegistry()
+
+    register_active_group(shard_registry, "source", 8101)
+    register_active_group(shard_registry, "destination", 8111)
+
+    shard_registry.bootstrap_committed_topology("source")
+    shard_registry.set_target_topology(("source", "destination"))
+
+    migration_registry = ShardMigrationRegistry()
+    job = prepare_verified_migration(migration_registry)
+
+    service = ShardMigrationCatchUp(migration_registry)
+
+    committed = service.commit_verified_migration(
+        job.migration_id,
+        shard_registry,
+    )
+
+    assert committed == ("source", "destination")
+    assert shard_registry.get_topology("committed") == committed
+    assert shard_registry.get_topology("target") == ()
+    assert migration_registry.get_job(job.migration_id).status == (
+        MigrationStatus.COMPLETED
+    )
+
+
+def test_commit_verified_migration_rejects_wrong_status():
+    shard_registry = ShardRegistry()
+
+    register_active_group(shard_registry, "source", 8201)
+    register_active_group(shard_registry, "destination", 8211)
+
+    shard_registry.bootstrap_committed_topology("source")
+    shard_registry.set_target_topology(("source", "destination"))
+
+    migration_registry = ShardMigrationRegistry()
+    job = migration_registry.create_job("source", "destination")
+
+    service = ShardMigrationCatchUp(migration_registry)
+
+    with pytest.raises(MigrationCatchUpError, match="VERIFYING"):
+        service.commit_verified_migration(job.migration_id, shard_registry)
+
+    assert shard_registry.get_topology("committed") == ("source",)
+
+
+def test_commit_verified_migration_rejects_failed_verification():
+    shard_registry = ShardRegistry()
+
+    register_active_group(shard_registry, "source", 8301)
+    register_active_group(shard_registry, "destination", 8311)
+
+    shard_registry.bootstrap_committed_topology("source")
+    shard_registry.set_target_topology(("source", "destination"))
+
+    migration_registry = ShardMigrationRegistry()
+    job = migration_registry.create_job("source", "destination")
+
+    migration_registry.transition(job.migration_id, MigrationStatus.COPYING)
+    migration_registry.transition(job.migration_id, MigrationStatus.CATCHING_UP)
+    migration_registry.transition(job.migration_id, MigrationStatus.VERIFYING)
+    migration_registry.set_verification_result(job.migration_id, False)
+
+    service = ShardMigrationCatchUp(migration_registry)
+
+    with pytest.raises(MigrationCatchUpError, match="verification"):
+        service.commit_verified_migration(job.migration_id, shard_registry)
+
+    assert shard_registry.get_topology("committed") == ("source",)
+    assert migration_registry.get_job(job.migration_id).status == (
+        MigrationStatus.VERIFYING
+    )
+
+
+def test_commit_verified_migration_rejects_missing_destination():
+    shard_registry = ShardRegistry()
+
+    register_active_group(shard_registry, "source", 8401)
+    register_active_group(shard_registry, "destination", 8411)
+
+    shard_registry.bootstrap_committed_topology("source")
+    shard_registry.set_target_topology(("source",))
+
+    migration_registry = ShardMigrationRegistry()
+    job = prepare_verified_migration(migration_registry)
+
+    service = ShardMigrationCatchUp(migration_registry)
+
+    with pytest.raises(MigrationCatchUpError, match="Destination shard"):
+        service.commit_verified_migration(job.migration_id, shard_registry)
+
+    assert shard_registry.get_topology("committed") == ("source",)

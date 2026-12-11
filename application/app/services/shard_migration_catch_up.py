@@ -6,6 +6,7 @@ from app.services.shard_migration_registry import (
     MigrationStatus,
     ShardMigrationRegistry,
 )
+from app.services.shard_registry import ShardRegistry
 from app.storage.sqlite_record_store import SQLiteRecordStore
 
 
@@ -200,3 +201,41 @@ class ShardMigrationCatchUp:
                     )
 
                 raise
+
+    def commit_verified_migration(
+        self,
+        migration_id: str,
+        shard_registry: ShardRegistry,
+    ) -> tuple[str, ...]:
+        """Commit target topology only after successful migration verification."""
+
+        job = self.migration_registry.get_job(migration_id)
+
+        if job is None:
+            raise MigrationCatchUpError(f"Migration '{migration_id}' does not exist.")
+
+        if job.status != MigrationStatus.VERIFYING:
+            raise MigrationCatchUpError(
+                "Migration must be in VERIFYING state before topology commit."
+            )
+
+        if not job.verification_passed:
+            raise MigrationCatchUpError(
+                "Cannot commit topology before successful destination verification."
+            )
+
+        target_topology = shard_registry.get_topology("target")
+
+        if job.destination_shard_id not in target_topology:
+            raise MigrationCatchUpError(
+                "Destination shard is not included in target topology."
+            )
+
+        committed_topology = shard_registry.commit_target_topology()
+
+        self.migration_registry.transition(
+            migration_id,
+            MigrationStatus.COMPLETED,
+        )
+
+        return committed_topology
