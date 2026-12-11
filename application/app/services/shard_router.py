@@ -64,10 +64,7 @@ class ShardRouter:
             )
 
         registration = registrations_by_id[shard_id]
-        if (
-            self.registry.get_lifecycle_state(shard_id)
-            != ShardGroupLifecycle.ACTIVE
-        ):
+        if self.registry.get_lifecycle_state(shard_id) != ShardGroupLifecycle.ACTIVE:
             raise NoRegisteredShardsError(
                 f"Committed Shard group '{shard_id}' is not ACTIVE."
             )

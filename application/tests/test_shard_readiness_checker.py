@@ -44,9 +44,7 @@ def health_payload(replica):
 
 
 def ready_transport(replicas, unready_replica_id=None):
-    replicas_by_port = {
-        replica.base_url.port: replica for replica in replicas
-    }
+    replicas_by_port = {replica.base_url.port: replica for replica in replicas}
 
     def handle(request: httpx.Request) -> httpx.Response:
         replica = replicas_by_port[request.url.port]
@@ -130,15 +128,13 @@ def test_failed_health_request_is_not_ready(failure):
         )
 
     result = asyncio.run(
-        ShardReadinessChecker(
-            transport=httpx.MockTransport(handle)
-        ).check_group("shard-1", replicas)
+        ShardReadinessChecker(transport=httpx.MockTransport(handle)).check_group(
+            "shard-1", replicas
+        )
     )
 
     assert result.ready is False
-    assert set(result.replica_errors) == {
-        replica.replica_id for replica in replicas
-    }
+    assert set(result.replica_errors) == {replica.replica_id for replica in replicas}
 
 
 def test_activation_rejects_changed_replica_set():

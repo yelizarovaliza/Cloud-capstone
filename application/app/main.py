@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
@@ -10,12 +13,38 @@ from app.api.routes.tables import router as tables_router
 from app.core.config import settings
 from app.observability.logging import install_request_logging
 from app.observability.metrics import install_metrics
+from app.services.shard_lifecycle_service import (
+    run_shard_readiness_worker,
+)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage background shard readiness reconciliation."""
+
+    readiness_worker = asyncio.create_task(
+        run_shard_readiness_worker(),
+        name="shard-readiness-worker",
+    )
+
+    try:
+        yield
+    finally:
+        readiness_worker.cancel()
+
+        try:
+            await readiness_worker
+        except asyncio.CancelledError:
+            pass
+
 
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     description="A lightweight distributed key-value store.",
+    lifespan=lifespan,
 )
+
 install_metrics(app, service="coordinator")
 install_request_logging(app, service="coordinator")
 
@@ -26,6 +55,7 @@ async def validation_exception_handler(
     exc: RequestValidationError,
 ) -> JSONResponse:
     """Return validation errors using RFC 7807 format."""
+
     return JSONResponse(
         status_code=400,
         media_type="application/problem+json",

@@ -293,10 +293,7 @@ class ShardRegistry:
                     """,
                     (base_url, shard_id, replica_id),
                 )
-                if (
-                    group["lifecycle_state"]
-                    == ShardGroupLifecycle.PROVISIONING.value
-                ):
+                if group["lifecycle_state"] == ShardGroupLifecycle.PROVISIONING.value:
                     connection.execute(
                         """
                         UPDATE shard_groups
@@ -336,10 +333,7 @@ class ShardRegistry:
                     """,
                     (shard_id, ShardGroupLifecycle.INITIALIZING.value),
                 )
-            elif (
-                group["lifecycle_state"]
-                == ShardGroupLifecycle.PROVISIONING.value
-            ):
+            elif group["lifecycle_state"] == ShardGroupLifecycle.PROVISIONING.value:
                 connection.execute(
                     """
                     UPDATE shard_groups
@@ -449,9 +443,7 @@ class ShardRegistry:
                 """,
                 (shard_id,),
             ).fetchall()
-            actual_replicas = [
-                self._registration_from_row(row) for row in actual_rows
-            ]
+            actual_replicas = [self._registration_from_row(row) for row in actual_rows]
 
             def signature(replica: ShardRegistration) -> tuple[str, str, str, str]:
                 return (
@@ -596,10 +588,7 @@ class ShardRegistry:
                 INSERT INTO shard_topology_members (topology, shard_id, ordinal)
                 VALUES ('committed', ?, ?)
                 """,
-                (
-                    (row["shard_id"], row["ordinal"])
-                    for row in target_rows
-                ),
+                ((row["shard_id"], row["ordinal"]) for row in target_rows),
             )
             connection.execute(
                 """
@@ -642,9 +631,7 @@ class ShardRegistry:
                 (shard_id,),
             ).fetchone()
             return (
-                ShardGroupLifecycle(row["lifecycle_state"])
-                if row is not None
-                else None
+                ShardGroupLifecycle(row["lifecycle_state"]) if row is not None else None
             )
 
     def get(self, shard_id: str) -> ShardRegistration | None:

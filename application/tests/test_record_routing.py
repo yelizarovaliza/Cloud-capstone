@@ -185,9 +185,7 @@ def test_new_registration_updates_ring_membership(
             )
         )
     registry.activate_group("shard-3", registry.get_replicas("shard-3"))
-    registry.set_target_topology(
-        (*registry.get_topology("committed"), "shard-3")
-    )
+    registry.set_target_topology((*registry.get_topology("committed"), "shard-3"))
 
     router.resolve("Users", "user-123")
 
@@ -494,8 +492,7 @@ def test_quorum_read_fails_when_leader_is_unavailable(routing_setup):
     assert len(client.calls) == 3
 
 
-def test_quorum_read_fails_when_group_does_not_have_three_replicas(
-):
+def test_quorum_read_fails_when_group_does_not_have_three_replicas():
     from app.services.record_errors import ShardUnavailableError
 
     registry = ShardRegistry()

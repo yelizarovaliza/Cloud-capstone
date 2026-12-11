@@ -3,25 +3,17 @@ import logging
 from fastapi import APIRouter, Response, status
 
 from app.api.routes.tables import problem_response
-from app.core.replication import REPLICATION_FACTOR
 from app.observability.metrics import SHARD_REPLICA_COUNT
 from app.schemas.shard import (
     ShardRegistration,
     ShardRegistrationResult,
 )
-from app.services.shard_lifecycle_service import (
-    ShardGroupNotReadyError,
-    activate_shard_group,
-)
 from app.services.shard_registry import (
     DuplicateLeaderError,
     DuplicateReplicaIdError,
     DuplicateShardAddressError,
-    InvalidShardLifecycleTransitionError,
     ReplicaGroupFullError,
     ReplicaRoleConflictError,
-    ShardGroupLifecycle,
-    ShardReplicaSetChangedError,
     shard_registry,
 )
 
@@ -46,7 +38,7 @@ logger = logging.getLogger(__name__)
         409: {"description": "Shard registration conflict"},
     },
 )
-async def register_shard(
+def register_shard(
     payload: ShardRegistration,
     response: Response,
 ):
@@ -70,6 +62,7 @@ async def register_shard(
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
 
     replicas = shard_registry.get_replicas(registration.shard_id)
+
     for role in ("leader", "follower"):
         replica_count = sum(replica.role == role for replica in replicas)
         SHARD_REPLICA_COUNT.labels(
@@ -77,26 +70,12 @@ async def register_shard(
             role=role,
         ).set(replica_count)
 
-    if (
-        shard_registry.get_lifecycle_state(registration.shard_id)
-        == ShardGroupLifecycle.INITIALIZING
-        and len(replicas) == REPLICATION_FACTOR
-        and sum(replica.role == "leader" for replica in replicas) == 1
-        and sum(replica.role == "follower" for replica in replicas)
-        == REPLICATION_FACTOR - 1
-    ):
-        try:
-            await activate_shard_group(registration.shard_id)
-        except (
-            ShardGroupNotReadyError,
-            ShardReplicaSetChangedError,
-            InvalidShardLifecycleTransitionError,
-        ) as exc:
-            logger.warning(
-                "Shard group %s was not activated: %s",
-                registration.shard_id,
-                exc,
-            )
+    logger.info(
+        "Registered shard replica %s for group %s. Current replica count: %s.",
+        registration.replica_id,
+        registration.shard_id,
+        len(replicas),
+    )
 
     return ShardRegistrationResult(
         shardId=registration.shard_id,

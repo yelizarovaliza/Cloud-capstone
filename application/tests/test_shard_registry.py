@@ -167,15 +167,9 @@ def test_multiple_active_shard_groups_are_supported(registry):
     register_active_group(registry, "shard-2", 8011)
     register_active_group(registry, "shard-3", 8021)
 
-    assert registry.get_lifecycle_state("shard-1") == (
-        ShardGroupLifecycle.ACTIVE
-    )
-    assert registry.get_lifecycle_state("shard-2") == (
-        ShardGroupLifecycle.ACTIVE
-    )
-    assert registry.get_lifecycle_state("shard-3") == (
-        ShardGroupLifecycle.ACTIVE
-    )
+    assert registry.get_lifecycle_state("shard-1") == (ShardGroupLifecycle.ACTIVE)
+    assert registry.get_lifecycle_state("shard-2") == (ShardGroupLifecycle.ACTIVE)
+    assert registry.get_lifecycle_state("shard-3") == (ShardGroupLifecycle.ACTIVE)
 
     assert len(registry.get_all()) == 3
 
@@ -194,9 +188,7 @@ def test_registering_new_group_does_not_change_committed_topology(registry):
     register_active_group(registry, "shard-2", 8011)
 
     assert registry.get_topology("committed") == ("shard-1",)
-    assert registry.get_lifecycle_state("shard-2") == (
-        ShardGroupLifecycle.ACTIVE
-    )
+    assert registry.get_lifecycle_state("shard-2") == (ShardGroupLifecycle.ACTIVE)
 
 
 def test_target_topology_supports_multiple_groups_without_early_cutover(
@@ -371,9 +363,7 @@ def test_lifecycle_activation_requires_complete_replica_group(tmp_path):
     with pytest.raises(InvalidShardLifecycleTransitionError):
         registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.ACTIVE)
 
-    assert registry.get_lifecycle_state("shard-1") == (
-        ShardGroupLifecycle.INITIALIZING
-    )
+    assert registry.get_lifecycle_state("shard-1") == (ShardGroupLifecycle.INITIALIZING)
     registry.close()
 
 
@@ -381,9 +371,7 @@ def test_membership_and_lifecycle_survive_registry_restart(tmp_path):
     database_path = tmp_path / "registry.sqlite3"
     registry = ShardRegistry(database_path)
     assert registry.create_group("shard-1") is True
-    assert registry.get_lifecycle_state("shard-1") == (
-        ShardGroupLifecycle.PROVISIONING
-    )
+    assert registry.get_lifecycle_state("shard-1") == (ShardGroupLifecycle.PROVISIONING)
 
     for replica_id, role, port in [
         ("replica-1", "leader", 8001),
@@ -399,9 +387,7 @@ def test_membership_and_lifecycle_survive_registry_restart(tmp_path):
             )
         )
 
-    assert registry.get_lifecycle_state("shard-1") == (
-        ShardGroupLifecycle.INITIALIZING
-    )
+    assert registry.get_lifecycle_state("shard-1") == (ShardGroupLifecycle.INITIALIZING)
     registry.activate_group("shard-1", registry.get_replicas("shard-1"))
     registry.set_target_topology(("shard-1",))
     registry.commit_target_topology()
@@ -409,13 +395,13 @@ def test_membership_and_lifecycle_survive_registry_restart(tmp_path):
 
     restored = ShardRegistry(database_path)
 
-    assert restored.get_lifecycle_state("shard-1") == (
-        ShardGroupLifecycle.ACTIVE
-    )
+    assert restored.get_lifecycle_state("shard-1") == (ShardGroupLifecycle.ACTIVE)
     assert restored.get("shard-1").replica_id == "replica-1"
-    assert {
-        replica.replica_id for replica in restored.get_replicas("shard-1")
-    } == {"replica-1", "replica-2", "replica-3"}
+    assert {replica.replica_id for replica in restored.get_replicas("shard-1")} == {
+        "replica-1",
+        "replica-2",
+        "replica-3",
+    }
     assert len(restored.get_all()) == 1
     assert restored.get_topology("committed") == ("shard-1",)
     restored.close()

@@ -281,9 +281,12 @@ def test_lifecycle_metrics_track_active_and_initializing_groups(client):
     register_replica(client, "shard-lifecycle", "follower-1", "follower", 8202)
     register_replica(client, "shard-lifecycle", "follower-2", "follower", 8203)
 
-    assert SHARD_GROUP_LIFECYCLE_COUNT.labels(
-        state=ShardGroupLifecycle.INITIALIZING.value
-    )._value.get() == 1
+    assert (
+        SHARD_GROUP_LIFECYCLE_COUNT.labels(
+            state=ShardGroupLifecycle.INITIALIZING.value
+        )._value.get()
+        == 1
+    )
     assert ACTIVE_SHARD_GROUP_COUNT._value.get() == 0
 
     shard_registry.activate_group(
