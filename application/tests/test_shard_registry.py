@@ -7,6 +7,7 @@ from app.services.shard_registry import (
     DuplicateShardAddressError,
     IncompleteShardGroupError,
     InvalidShardLifecycleTransitionError,
+    InvalidShardTopologyError,
     ReplicaGroupFullError,
     ReplicaRoleConflictError,
     ShardGroupLifecycle,
@@ -443,3 +444,47 @@ def test_invalid_lifecycle_transition_is_rejected(registry):
 
     with pytest.raises(InvalidShardLifecycleTransitionError):
         registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.ACTIVE)
+
+
+def test_remove_evacuated_group_removes_group_and_replicas(registry):
+    register_active_group(registry, "shard-1", 8001)
+    register_active_group(registry, "shard-2", 8011)
+
+    registry.set_target_topology(("shard-1", "shard-2"))
+    registry.commit_target_topology()
+
+    registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.DRAINING)
+    registry.set_target_topology(("shard-2",))
+    registry.commit_target_topology()
+    registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.UNAVAILABLE)
+
+    registry.remove_evacuated_group("shard-1")
+
+    assert registry.get_lifecycle_state("shard-1") is None
+    assert registry.get_replicas("shard-1") == []
+    assert registry.get_topology("committed") == ("shard-2",)
+    assert registry.get_topology("target") == ()
+
+
+def test_remove_evacuated_group_rejects_active_group(registry):
+    register_active_group(registry, "shard-1", 8001)
+
+    with pytest.raises(InvalidShardLifecycleTransitionError):
+        registry.remove_evacuated_group("shard-1")
+
+    assert registry.get_lifecycle_state("shard-1") == ShardGroupLifecycle.ACTIVE
+    assert len(registry.get_replicas("shard-1")) == 3
+
+
+def test_remove_evacuated_group_rejects_group_in_topology(registry):
+    register_active_group(registry, "shard-1", 8001)
+
+    registry.set_target_topology(("shard-1",))
+    registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.DRAINING)
+    registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.UNAVAILABLE)
+
+    with pytest.raises(InvalidShardTopologyError):
+        registry.remove_evacuated_group("shard-1")
+
+    assert registry.get_lifecycle_state("shard-1") == ShardGroupLifecycle.UNAVAILABLE
+    assert len(registry.get_replicas("shard-1")) == 3

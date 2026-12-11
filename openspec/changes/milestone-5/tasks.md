@@ -42,13 +42,13 @@
 - [x] 4.3 Calculate keys whose owners change between ring topologies.
 - [x] 4.4 Implement a consistent source snapshot and replication watermark.
 - [x] 4.5 Implement version-preserving record state transfer.
-- [ ] 4.6 Preserve deletion tombstones during migration.
-- [ ] 4.7 Implement replication log catch-up after the snapshot watermark.
-- [ ] 4.8 Implement a write barrier for the final migration phase.
-- [ ] 4.9 Verify destination record states before routing cutover.
-- [ ] 4.10 Commit the target topology after successful verification.
-- [ ] 4.11 Handle migration interruption and retry.
-- [ ] 4.12 Implement safe shard group evacuation.
+- [x] 4.6 Preserve deletion tombstones during migration.
+- [x] 4.7 Implement replication log catch-up after the snapshot watermark.
+- [x] 4.8 Implement a write barrier for the final migration phase.
+- [x] 4.9 Verify destination record states before routing cutover.
+- [x] 4.10 Commit the target topology after successful verification.
+- [x] 4.11 Handle migration interruption and retry.
+- [x] 4.12 Implement safe shard group evacuation.
 
 ## 5. Autoscaling Controller
 

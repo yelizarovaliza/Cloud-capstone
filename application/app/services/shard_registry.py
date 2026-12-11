@@ -743,6 +743,47 @@ class ShardRegistry:
             ).fetchall()
             return [self._registration_from_row(row) for row in rows]
 
+    def remove_evacuated_group(self, shard_id: str) -> None:
+        """Remove an evacuated group that is no longer part of any topology."""
+
+        with self._lock, self._write_transaction() as connection:
+            group = connection.execute(
+                """
+                SELECT lifecycle_state
+                FROM shard_groups
+                WHERE shard_id = ?
+                """,
+                (shard_id,),
+            ).fetchone()
+
+            if group is None:
+                raise KeyError(f"Shard group '{shard_id}' does not exist.")
+
+            if group["lifecycle_state"] != ShardGroupLifecycle.UNAVAILABLE.value:
+                raise InvalidShardLifecycleTransitionError(
+                    f"Shard group '{shard_id}' must be UNAVAILABLE before removal."
+                )
+
+            topology_membership = connection.execute(
+                """
+                SELECT topology
+                FROM shard_topology_members
+                WHERE shard_id = ?
+                """,
+                (shard_id,),
+            ).fetchone()
+
+            if topology_membership is not None:
+                raise InvalidShardTopologyError(
+                    f"Shard group '{shard_id}' is still present in "
+                    f"the {topology_membership['topology']} topology."
+                )
+
+            connection.execute(
+                "DELETE FROM shard_groups WHERE shard_id = ?",
+                (shard_id,),
+            )
+
     def clear(self) -> None:
         """Remove all registered groups and replicas."""
 
