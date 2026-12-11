@@ -14,6 +14,7 @@ from app.schemas.record_version import (
 from app.schemas.replication_event import ReplicationEvent
 from app.services.record_errors import RecordAlreadyExistsError
 from app.storage.sqlite_record_store import (
+    RecordStoreSnapshot,
     ReplicationSequenceError,
     SQLiteRecordStore,
 )
@@ -538,3 +539,111 @@ def test_record_version_increases_after_delete_and_recreate(store):
     ]
     assert [event.version for event in events] == [1, 2, 3]
     assert [event.offset for event in events] == [1, 2, 3]
+
+
+def test_snapshot_contains_all_states_and_replication_watermark(store):
+    store.create("Users", "active-1", {"name": "Alice"})
+    store.create("Users", "active-2", {"name": "Bob"})
+    store.create("Users", "deleted-1", {"name": "Charlie"})
+    store.delete("Users", "deleted-1")
+
+    snapshot = store.create_snapshot()
+
+    assert isinstance(snapshot, RecordStoreSnapshot)
+    assert snapshot.shard_id == "shard-1"
+    assert snapshot.snapshot_offset == 4
+
+    states = {
+        (state.table_name, state.partition_key): state for state in snapshot.states
+    }
+
+    assert len(states) == 3
+
+    assert states[("Users", "active-1")].deleted is False
+    assert states[("Users", "active-1")].value == {"name": "Alice"}
+
+    assert states[("Users", "active-2")].deleted is False
+    assert states[("Users", "active-2")].value == {"name": "Bob"}
+
+    tombstone = states[("Users", "deleted-1")]
+    assert tombstone.deleted is True
+    assert tombstone.value is None
+    assert tombstone.version == 2
+
+
+def test_snapshot_preserves_record_versions(store):
+    store.create("Users", "versioned", {"name": "Alice"})
+    store.delete("Users", "versioned")
+
+    expected_state = store.read_versioned("Users", "versioned")
+    snapshot = store.create_snapshot()
+
+    actual_state = next(
+        state for state in snapshot.states if state.partition_key == "versioned"
+    )
+
+    assert actual_state == expected_state
+    assert actual_state.record_version == expected_state.record_version
+
+
+def test_snapshot_is_immutable_after_subsequent_writes(store):
+    store.create("Users", "user-1", {"name": "Alice"})
+
+    snapshot = store.create_snapshot()
+
+    store.create("Users", "user-2", {"name": "Bob"})
+
+    assert snapshot.snapshot_offset == 1
+    assert len(snapshot.states) == 1
+    assert snapshot.states[0].partition_key == "user-1"
+
+    current_snapshot = store.create_snapshot()
+
+    assert current_snapshot.snapshot_offset == 2
+    assert len(current_snapshot.states) == 2
+
+
+def test_empty_store_returns_empty_snapshot(store):
+    snapshot = store.create_snapshot()
+
+    assert snapshot.shard_id == "shard-1"
+    assert snapshot.snapshot_offset == 0
+    assert snapshot.states == ()
+
+
+def test_snapshot_includes_legacy_migrated_records(tmp_path):
+    database_path = tmp_path / "legacy-snapshot.sqlite3"
+
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE records (
+                table_name TEXT NOT NULL,
+                partition_key TEXT NOT NULL,
+                value_json TEXT NOT NULL,
+                PRIMARY KEY (table_name, partition_key)
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO records (table_name, partition_key, value_json)
+            VALUES (?, ?, ?)
+            """,
+            ("Users", "legacy-user", json.dumps({"name": "Legacy"})),
+        )
+        connection.commit()
+
+    legacy_store = SQLiteRecordStore(
+        database_path,
+        shard_id="shard-1",
+    )
+    legacy_store.initialize()
+
+    snapshot = legacy_store.create_snapshot()
+
+    assert len(snapshot.states) == 1
+    assert snapshot.states[0].partition_key == "legacy-user"
+    assert snapshot.states[0].value == {"name": "Legacy"}
+    assert snapshot.states[0].version == 1
+    assert snapshot.snapshot_offset == 0

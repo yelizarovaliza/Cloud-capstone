@@ -1,9 +1,11 @@
 import json
+from multiprocessing.dummy import connection
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
+from dataclasses import dataclass
 
 from app.schemas.record_response import Record, ReplicaRecordState
 from app.schemas.record_version import (
@@ -13,6 +15,15 @@ from app.schemas.record_version import (
 )
 from app.schemas.replication_event import ReplicationEvent
 from app.services.record_errors import RecordAlreadyExistsError
+
+
+@dataclass(frozen=True)
+class RecordStoreSnapshot:
+    """Consistent point-in-time snapshot of a shard's record states."""
+
+    shard_id: str
+    snapshot_offset: int
+    states: tuple[ReplicaRecordState, ...]
 
 
 class ReplicationSequenceError(Exception):
@@ -717,6 +728,77 @@ class SQLiteRecordStore:
             deleted=False,
             value=json.loads(legacy_row[0]) if legacy_row is not None else None,
         )
+
+    def create_snapshot(self) -> RecordStoreSnapshot:
+        """Read all record states and their replication watermark atomically.
+
+        The watermark and states are read inside one SQLite read transaction.
+        Tombstones are included to prevent deleted records from being
+        resurrected during migration.
+        """
+
+        with closing(self._connect()) as connection:
+            connection.row_factory = sqlite3.Row
+            try:
+                connection.execute("BEGIN")
+
+                offset_row = connection.execute(
+                    """
+                    SELECT COALESCE(MAX(offset), 0)
+                    FROM replication_log
+                    WHERE shard_id = ?
+                    """,
+                    (self.shard_id,),
+                ).fetchone()
+
+                state_rows = connection.execute(
+                    """
+                    SELECT
+                        table_name,
+                        partition_key,
+                        version,
+                        record_version_json,
+                        deleted,
+                        value_json
+                    FROM record_states
+                    ORDER BY table_name, partition_key
+                    """
+                ).fetchall()
+
+                states = tuple(
+                    ReplicaRecordState(
+                        tableName=row["table_name"],
+                        partitionKey=row["partition_key"],
+                        version=row["version"],
+                        recordVersion=(
+                            RecordVersion.model_validate_json(
+                                row["record_version_json"]
+                            )
+                            if row["record_version_json"] is not None
+                            else legacy_record_version(row["version"])
+                        ),
+                        deleted=bool(row["deleted"]),
+                        value=(
+                            json.loads(row["value_json"])
+                            if row["value_json"] is not None
+                            else None
+                        ),
+                    )
+                    for row in state_rows
+                )
+
+                snapshot = RecordStoreSnapshot(
+                    shard_id=self.shard_id,
+                    snapshot_offset=offset_row[0],
+                    states=states,
+                )
+
+                connection.commit()
+                return snapshot
+
+            except Exception:
+                connection.rollback()
+                raise
 
     def exists(
         self,
