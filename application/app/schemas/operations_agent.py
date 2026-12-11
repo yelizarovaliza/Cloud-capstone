@@ -34,6 +34,8 @@ class OperationsAgentInput(BaseModel):
     shard_groups: list[OperationsShardGroupState] = Field(default_factory=list)
     migrations: list[OperationsMigrationState] = Field(default_factory=list)
     unavailable_shard_groups: int = Field(default=0, ge=0)
+    sustained_high_p99: bool | None = None
+    sustained_low_p99: bool | None = None
 
 
 class OperationsRecommendation(BaseModel):

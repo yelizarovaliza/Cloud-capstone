@@ -120,4 +120,6 @@ def health_check() -> dict[str, str | bool | None]:
         "shardId": getattr(app.state, "shard_id", None),
         "replicaId": getattr(app.state, "replica_id", None),
         "role": role,
+        "processHealthy": True,
+        "replicaReady": ready,
     }

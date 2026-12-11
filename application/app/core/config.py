@@ -9,6 +9,11 @@ class Settings:
         "http://prometheus:9090",
     )
     app_name: str = os.getenv("APP_NAME", "Cloud Capstone API")
+    app_version: str = os.getenv("APP_VERSION", "0.1.0")
+    build_identifier: str = os.getenv(
+        "BUILD_IDENTIFIER",
+        os.getenv("GIT_COMMIT", "unknown"),
+    )
     shard_registry_db_path: str = os.getenv(
         "SHARD_REGISTRY_DB_PATH",
         "data/coordinator-registry.sqlite3",

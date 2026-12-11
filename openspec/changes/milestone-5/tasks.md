@@ -64,19 +64,19 @@
 - [x] 6.1 Define a minimal recommendation input and output schema.
 - [x] 6.2 Retrieve relevant Prometheus metrics and active alerts.
 - [x] 6.3 Read current shard group, replica, and migration state.
-- [ ] 6.4 Detect sustained high and low p99 latency.
+- [x] 6.4 Detect sustained high and low p99 latency.
 - [x] 6.5 Detect unavailable replicas/groups and failed or incomplete migrations.
-- [ ] 6.6 Return recommendations with action, reason, supporting evidence, expected benefit, and risks.
-- [ ] 6.7 Verify that the agent cannot directly execute scaling or migration operations.
-- [ ] 6.8 Add automated tests for recommendations and read-only boundaries.
+- [x] 6.6 Return recommendations with action, reason, supporting evidence, expected benefit, and risks.
+- [x] 6.7 Verify that the agent cannot directly execute scaling or migration operations.
+- [x] 6.8 Add automated tests for recommendations and read-only boundaries.
 
 ## 7. Health and Build Version
 
-- [ ] 7.1 Extend Coordinator health information with relevant readiness details.
+- [x] 7.1 Extend Coordinator health information with relevant readiness details.
 - [x] 7.2 Expose Shard health information, including replica identity and readiness.
-- [ ] 7.3 Verify process health and logical group readiness are represented distinctly.
-- [ ] 7.4 Implement `GET /version` with application name, version, and build identifier.
-- [ ] 7.5 Add endpoint tests.
+- [x] 7.3 Verify process health and logical group readiness are represented distinctly.
+- [x] 7.4 Implement `GET /version` with application name, version, and build identifier.
+- [x] 7.5 Add endpoint tests.
 
 ## 8. Monitoring and Dashboard
 
