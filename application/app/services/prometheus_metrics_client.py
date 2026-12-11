@@ -97,3 +97,44 @@ class PrometheusMetricsClient:
             )
 
         return latency_seconds * 1000
+
+    async def get_active_alerts(self) -> list[str]:
+        """Return names of pending and firing Prometheus alerts."""
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds,
+                transport=self.transport,
+            ) as client:
+                response = await client.get(f"{self.prometheus_url}/api/v1/alerts")
+                response.raise_for_status()
+
+            payload = response.json()
+
+        except (httpx.HTTPError, ValueError) as exc:
+            raise PrometheusQueryError(
+                "Could not retrieve active Prometheus alerts."
+            ) from exc
+
+        if payload.get("status") != "success":
+            raise PrometheusQueryError(
+                "Prometheus returned an unsuccessful alerts response."
+            )
+
+        alerts = payload.get("data", {}).get("alerts")
+
+        if not isinstance(alerts, list):
+            raise PrometheusQueryError(
+                "Prometheus returned an invalid alerts response."
+            )
+
+        active_alert_names = {
+            alert["labels"]["alertname"]
+            for alert in alerts
+            if isinstance(alert, dict)
+            and alert.get("state") in {"pending", "firing"}
+            and isinstance(alert.get("labels"), dict)
+            and isinstance(alert["labels"].get("alertname"), str)
+            and alert["labels"]["alertname"]
+        }
+
+        return sorted(active_alert_names)
