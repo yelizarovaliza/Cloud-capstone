@@ -15,6 +15,16 @@ class Settings:
         "SHARD_PROVISIONING_TOKEN",
         "",
     )
+    scale_up_observation_window_seconds: int = field(
+        default_factory=lambda: int(
+            os.getenv("AUTOSCALING_SCALE_UP_OBSERVATION_SECONDS", "300")
+        )
+    )
+    scale_down_observation_window_seconds: int = field(
+        default_factory=lambda: int(
+            os.getenv("AUTOSCALING_SCALE_DOWN_OBSERVATION_SECONDS", "600")
+        )
+    )
     coordinator_url: str = os.getenv(
         "COORDINATOR_URL",
         "http://coordinator:8000",
@@ -38,6 +48,19 @@ class Settings:
         }
 
         for name, value in thresholds.items():
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer.")
+
+        observation_windows = {
+            "scale_up_observation_window_seconds": (
+                self.scale_up_observation_window_seconds
+            ),
+            "scale_down_observation_window_seconds": (
+                self.scale_down_observation_window_seconds
+            ),
+        }
+
+        for name, value in observation_windows.items():
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer.")
 

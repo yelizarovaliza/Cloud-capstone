@@ -44,12 +44,12 @@
 - [x] 4.9 Commit the target topology only after successful verification.
 - [x] 4.10 Support migration interruption and retry.
 - [x] 4.11 Support safe shard group evacuation.
-- [ ] 4.12 Run or maintain an end-to-end integration test covering migration, verification, topology commit, and failure safety.
+- [x] 4.12 Run or maintain an end-to-end integration test covering migration, verification, topology commit, and failure safety.
 
 ## 5. p99-Based Autoscaling
 
-- [ ] 5.1 Add validated configuration for scale-up and scale-down p99 thresholds.
-- [ ] 5.2 Add configurable scale-up and scale-down observation windows.
+- [x] 5.1 Add validated configuration for scale-up and scale-down p99 thresholds.
+- [x] 5.2 Add configurable scale-up and scale-down observation windows.
 - [ ] 5.3 Implement Prometheus p99 latency retrieval using the existing monitoring stack.
 - [ ] 5.4 Implement scale-up evaluation and invoke the existing provisioning workflow.
 - [ ] 5.5 Implement scale-down evaluation and invoke the existing evacuation workflow.

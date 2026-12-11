@@ -67,3 +67,47 @@ def test_autoscaling_thresholds_reject_non_numeric_environment_values(
 
     with pytest.raises(ValueError):
         Settings()
+
+
+def test_observation_windows_have_valid_defaults():
+    config = Settings()
+
+    assert config.scale_up_observation_window_seconds == 300
+    assert config.scale_down_observation_window_seconds == 600
+
+
+def test_observation_windows_can_be_configured_from_environment(
+    monkeypatch,
+):
+    monkeypatch.setenv("AUTOSCALING_SCALE_UP_OBSERVATION_SECONDS", "120")
+    monkeypatch.setenv("AUTOSCALING_SCALE_DOWN_OBSERVATION_SECONDS", "900")
+
+    config = Settings()
+
+    assert config.scale_up_observation_window_seconds == 120
+    assert config.scale_down_observation_window_seconds == 900
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    [
+        "scale_up_observation_window_seconds",
+        "scale_down_observation_window_seconds",
+    ],
+)
+@pytest.mark.parametrize("value", [0, -1, True])
+def test_observation_windows_must_be_positive_integers(
+    field_name,
+    value,
+):
+    with pytest.raises(ValueError, match="positive integer"):
+        Settings(**{field_name: value})
+
+
+def test_observation_windows_reject_non_numeric_environment_values(
+    monkeypatch,
+):
+    monkeypatch.setenv("AUTOSCALING_SCALE_UP_OBSERVATION_SECONDS", "invalid")
+
+    with pytest.raises(ValueError):
+        Settings()
