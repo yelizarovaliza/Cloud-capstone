@@ -7,6 +7,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from app.api.routes.health import router as health_router
+from app.api.routes.operations import router as operations_router
 from app.api.routes.records import router as records_router
 from app.api.routes.shards import router as shards_router
 from app.api.routes.tables import router as tables_router
@@ -72,6 +73,7 @@ app.include_router(health_router)
 app.include_router(tables_router)
 app.include_router(records_router)
 app.include_router(shards_router)
+app.include_router(operations_router)
 
 
 def custom_openapi() -> dict:

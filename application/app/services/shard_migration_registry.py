@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import RLock
 from uuid import uuid4
 
+from app.core.config import settings
 from app.observability.metrics import (
     MIGRATION_DURATION,
     MIGRATION_FAILURES,
@@ -548,3 +549,8 @@ class ShardMigrationRegistry:
 
         with self._lock:
             self._connection.close()
+
+
+migration_registry = ShardMigrationRegistry(
+    settings.shard_migration_registry_db_path,
+)

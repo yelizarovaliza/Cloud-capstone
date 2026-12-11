@@ -10,8 +10,11 @@ services:
       DOCKER_NETWORK_NAME: cloud-capstone
       SHARD_PROVISIONING_TOKEN: ${SHARD_PROVISIONING_TOKEN:-}
       COORDINATOR_URL: http://coordinator:8000
+      OPS_AGENT_LOG_PATH: /app/logs/operations-agent.log
+      SHARD_MIGRATION_REGISTRY_DB_PATH: /data/shard-migrations.sqlite3
     volumes:
       - coordinator_data:/data
+      - ./logs:/app/logs
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
     ports:

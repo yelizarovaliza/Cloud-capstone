@@ -3,10 +3,16 @@ import logging
 import os
 import time
 import uuid
+from contextvars import ContextVar
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from starlette.requests import Request
+
+trace_id_context: ContextVar[str | None] = ContextVar(
+    "trace_id",
+    default=None,
+)
 
 
 class JsonFormatter(logging.Formatter):
@@ -54,6 +60,8 @@ def install_request_logging(app, service: str) -> None:
         trace_id = request.headers.get("X-Trace-ID")
         if not trace_id:
             trace_id = str(uuid.uuid4())
+        request.state.trace_id = trace_id
+        token = trace_id_context.set(trace_id)
 
         started_at = time.perf_counter()
         status_code = 500
@@ -79,6 +87,7 @@ def install_request_logging(app, service: str) -> None:
                 "HTTP request completed",
                 extra=extra,
             )
+            trace_id_context.reset(token)
 
 
 def configure_operations_agent_logging() -> logging.Logger:

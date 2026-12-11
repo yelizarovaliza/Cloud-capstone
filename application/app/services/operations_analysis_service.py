@@ -48,28 +48,28 @@ class OperationsAnalysisService:
 
         active_alerts = await self.metrics_client.get_active_alerts()
 
-        state = self.state_reader.read_state()
-
-        state = OperationsAgentInput(
-            **state.model_dump(),
-            p99_latency_ms=p99_latency_ms,
-            active_alerts=active_alerts,
-            sustained_high_p99=(
-                OperationsLatencyAnalyzer.is_sustained_high(
-                    scale_up_samples,
-                    self.settings.scale_up_p99_threshold_ms,
-                )
-            ),
-            sustained_low_p99=(
-                OperationsLatencyAnalyzer.is_sustained_low(
-                    scale_down_samples,
-                    self.settings.scale_down_p99_threshold_ms,
-                )
-            ),
+        state_data = self.state_reader.read_state().model_dump()
+        state_data.update(
+            {
+                "p99_latency_ms": p99_latency_ms,
+                "active_alerts": active_alerts,
+                "sustained_high_p99": (
+                    OperationsLatencyAnalyzer.is_sustained_high(
+                        scale_up_samples,
+                        self.settings.scale_up_p99_threshold_ms,
+                    )
+                ),
+                "sustained_low_p99": (
+                    OperationsLatencyAnalyzer.is_sustained_low(
+                        scale_down_samples,
+                        self.settings.scale_down_p99_threshold_ms,
+                    )
+                ),
+            }
         )
 
+        state = OperationsAgentInput(**state_data)
         result = self.agent.recommend(state)
-
         self.logger.info(
             "Operations Agent analysis completed.",
             extra={
