@@ -221,6 +221,38 @@ def test_failed_migration_can_be_retried(registry):
     assert retried.status == MigrationStatus.COPYING
 
 
+def test_failed_migration_retry_resets_previous_attempt_state(registry):
+    job = create_job(registry)
+
+    registry.transition(job.migration_id, MigrationStatus.COPYING)
+    registry.set_snapshot_offset(job.migration_id, 25)
+    registry.update_progress(
+        job.migration_id,
+        last_processed_offset=20,
+        records_processed=15,
+        records_failed=2,
+    )
+    registry.transition(
+        job.migration_id,
+        MigrationStatus.FAILED,
+        error_message="Temporary failure",
+    )
+
+    retried = registry.transition(
+        job.migration_id,
+        MigrationStatus.COPYING,
+    )
+
+    assert retried.status == MigrationStatus.COPYING
+    assert retried.snapshot_offset is None
+    assert retried.last_processed_offset == 0
+    assert retried.records_processed == 0
+    assert retried.records_failed == 0
+    assert retried.verification_passed is False
+    assert retried.error_message is None
+    assert retried.completed_at is None
+
+
 def test_completed_migration_is_terminal(registry):
     job = create_job(registry)
     registry.transition(job.migration_id, MigrationStatus.COPYING)

@@ -272,12 +272,20 @@ class ShardMigrationRegistry:
                     "Migration cannot complete before successful verification."
                 )
 
+            is_retry = (
+                current == MigrationStatus.FAILED and target == MigrationStatus.COPYING
+            )
             completed_at = now if target == MigrationStatus.COMPLETED else None
 
             self._connection.execute(
                 """
                 UPDATE shard_migrations
                 SET status = ?,
+                    snapshot_offset = ?,
+                    last_processed_offset = ?,
+                    records_processed = ?,
+                    records_failed = ?,
+                    verification_passed = ?,
                     error_message = ?,
                     updated_at = ?,
                     completed_at = ?
@@ -285,6 +293,11 @@ class ShardMigrationRegistry:
                 """,
                 (
                     target.value,
+                    None if is_retry else row["snapshot_offset"],
+                    0 if is_retry else row["last_processed_offset"],
+                    0 if is_retry else row["records_processed"],
+                    0 if is_retry else row["records_failed"],
+                    0 if is_retry else row["verification_passed"],
                     error_message,
                     now,
                     completed_at,
