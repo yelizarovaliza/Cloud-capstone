@@ -90,13 +90,13 @@
 ## 9. YCSB Benchmark and Evaluation
 
 - [x] 9.1 Reuse the existing YCSB binding and M2 baseline.
-- [ ] 9.2 Execute the gradual load increase scenario.
-- [ ] 9.3 Execute the sudden load spike scenario.
-- [ ] 9.4 Execute the sustained high load scenario.
-- [ ] 9.5 Record throughput, error rate, p50, p95, and p99 latency for each scenario.
-- [ ] 9.6 Record active shard group count and scaling outcomes over time.
-- [ ] 9.7 Record provisioning and migration duration where applicable.
-- [ ] 9.8 Compare M5 results with the existing M2 baseline.
+- [x] 9.2 Execute the gradual load increase scenario.
+- [x] 9.3 Execute the sudden load spike scenario.
+- [x] 9.4 Execute the sustained high load scenario.
+- [x] 9.5 Record throughput, error rate, p50, p95, and p99 latency for each scenario.
+- [x] 9.6 Record active shard group count and scaling outcomes over time.
+- [x] 9.7 Record provisioning and migration duration where applicable.
+- [x] 9.8 Compare M5 results with the existing M2 baseline.
 
 ## 10. Documentation and Final Verification
 
