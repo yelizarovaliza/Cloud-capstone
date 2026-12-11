@@ -6,6 +6,13 @@ from pathlib import Path
 from threading import RLock
 from uuid import uuid4
 
+from app.observability.metrics import (
+    MIGRATION_DURATION,
+    MIGRATION_FAILURES,
+    MIGRATION_JOBS,
+    MIGRATION_RECORDS_PROCESSED,
+)
+
 
 class MigrationStatus(StrEnum):
     PENDING = "PENDING"
@@ -90,6 +97,7 @@ class ShardMigrationRegistry:
         self._connection.execute("PRAGMA busy_timeout = 5000")
         self._lock = RLock()
         self._initialize()
+        self._refresh_migration_metrics()
 
     def _initialize(self) -> None:
         with self._lock:
@@ -118,6 +126,40 @@ class ShardMigrationRegistry:
                 """
             )
             self._connection.commit()
+
+    def _refresh_migration_metrics(self) -> None:
+        """Refresh bounded-cardinality migration gauges from SQLite."""
+
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT
+                    status,
+                    COUNT(*) AS job_count,
+                    COALESCE(SUM(records_processed), 0) AS records_processed
+                FROM shard_migrations
+                GROUP BY status
+                """
+            ).fetchall()
+
+        totals = {
+            row["status"]: (
+                row["job_count"],
+                row["records_processed"],
+            )
+            for row in rows
+        }
+
+        for status in MigrationStatus:
+            job_count, records_processed = totals.get(
+                status.value,
+                (0, 0),
+            )
+
+            MIGRATION_JOBS.labels(status=status.value).set(job_count)
+            MIGRATION_RECORDS_PROCESSED.labels(status=status.value).set(
+                records_processed
+            )
 
     @staticmethod
     def _now() -> str:
@@ -185,6 +227,7 @@ class ShardMigrationRegistry:
         if job is None:
             raise RuntimeError("Created migration job could not be retrieved.")
 
+        self._refresh_migration_metrics()
         return job
 
     def get_job(self, migration_id: str) -> MigrationJob | None:
@@ -306,6 +349,25 @@ class ShardMigrationRegistry:
             )
             self._connection.commit()
 
+        if target == MigrationStatus.FAILED and current != MigrationStatus.FAILED:
+            MIGRATION_FAILURES.inc()
+
+        if target in {
+            MigrationStatus.COMPLETED,
+            MigrationStatus.FAILED,
+        }:
+            created_at = datetime.fromisoformat(row["created_at"])
+            finished_at = datetime.fromisoformat(now)
+            duration_seconds = max(
+                0.0,
+                (finished_at - created_at).total_seconds(),
+            )
+
+            MIGRATION_DURATION.labels(outcome=target.value.lower()).observe(
+                duration_seconds
+            )
+
+        self._refresh_migration_metrics()
         job = self.get_job(migration_id)
         if job is None:
             raise MigrationNotFoundError(
@@ -434,6 +496,7 @@ class ShardMigrationRegistry:
         if job is None:
             raise MigrationNotFoundError(migration_id)
 
+        self._refresh_migration_metrics()
         return job
 
     def set_verification_result(

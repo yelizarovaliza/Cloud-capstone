@@ -82,10 +82,10 @@
 
 - [x] 8.1 Reuse existing active logical shard group metrics.
 - [x] 8.2 Reuse existing shard lifecycle metrics.
-- [ ] 8.3 Add bounded-label scaling decision and operation outcome metrics.
-- [ ] 8.4 Add the minimum required migration progress, duration, and failure metrics.
-- [ ] 8.5 Extend the existing Grafana dashboard with scaling and migration information.
-- [ ] 8.6 Add tests or verification for the new metrics.
+- [x] 8.3 Add bounded-label scaling decision and operation outcome metrics.
+- [x] 8.4 Add the minimum required migration progress, duration, and failure metrics.
+- [x] 8.5 Extend the existing Grafana dashboard with scaling and migration information.
+- [x] 8.6 Add tests or verification for the new metrics.
 
 ## 9. YCSB Benchmark and Evaluation
 

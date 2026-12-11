@@ -5,6 +5,10 @@ import time
 from collections.abc import Callable
 
 from app.core.config import settings
+from app.observability.metrics import (
+    AUTOSCALING_DECISIONS,
+    AUTOSCALING_OPERATION_OUTCOMES,
+)
 from app.services.prometheus_metrics_client import PrometheusMetricsClient
 from app.services.shard_provisioning_service import ShardProvisioningService
 from app.services.shard_registry import (
@@ -103,11 +107,22 @@ class AutoscalingService:
     async def evaluate_scale_up(self) -> str | None:
         """Run scale-up evaluation without overlapping another scaling action."""
         if self._scaling_lock.locked():
+            AUTOSCALING_DECISIONS.labels(
+                direction="scale_up",
+                decision="skipped",
+            ).inc()
             logger.info("Scale-up skipped: another scaling operation is running.")
             return None
 
         async with self._scaling_lock:
-            return await self._evaluate_scale_up()
+            result = await self._evaluate_scale_up()
+
+        AUTOSCALING_DECISIONS.labels(
+            direction="scale_up",
+            decision="triggered" if result else "not_triggered",
+        ).inc()
+
+        return result
 
     async def _evaluate_scale_up(self) -> str | None:
         """Provision a group when p99 exceeds the configured threshold."""
@@ -164,10 +179,18 @@ class AutoscalingService:
                 self.coordinator_url
             )
         except Exception:
+            AUTOSCALING_OPERATION_OUTCOMES.labels(
+                direction="scale_up",
+                outcome="failure",
+            ).inc()
             logger.exception("Scale-up provisioning failed.")
             return None
 
         if self.registry.get_lifecycle_state(shard_id) != ShardGroupLifecycle.ACTIVE:
+            AUTOSCALING_OPERATION_OUTCOMES.labels(
+                direction="scale_up",
+                outcome="failure",
+            ).inc()
             logger.error(
                 "Scale-up did not activate shard group %s.",
                 shard_id,
@@ -176,16 +199,31 @@ class AutoscalingService:
 
         logger.info("Scale-up completed: shard group %s is ACTIVE.", shard_id)
         self.record_scale_action()
+        AUTOSCALING_OPERATION_OUTCOMES.labels(
+            direction="scale_up",
+            outcome="success",
+        ).inc()
         return shard_id
 
     async def evaluate_scale_down(self) -> bool:
         """Run scale-down evaluation without overlapping another scaling action."""
         if self._scaling_lock.locked():
+            AUTOSCALING_DECISIONS.labels(
+                direction="scale_down",
+                decision="skipped",
+            ).inc()
             logger.info("Scale-down skipped: another scaling operation is running.")
             return False
 
         async with self._scaling_lock:
-            return await self._evaluate_scale_down()
+            result = await self._evaluate_scale_down()
+
+        AUTOSCALING_DECISIONS.labels(
+            direction="scale_down",
+            decision="triggered" if result else "not_triggered",
+        ).inc()
+
+        return result
 
     async def _evaluate_scale_down(self) -> bool:
         """Evaluate whether current p99 latency allows scale-down."""

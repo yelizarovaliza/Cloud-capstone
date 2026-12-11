@@ -60,6 +60,48 @@ SHARD_GROUP_LIFECYCLE_COUNT = Gauge(
     registry=REGISTRY,
 )
 
+AUTOSCALING_DECISIONS = Counter(
+    "autoscaling_decisions_total",
+    "Autoscaling decisions made by direction and decision.",
+    ["direction", "decision"],
+    registry=REGISTRY,
+)
+
+AUTOSCALING_OPERATION_OUTCOMES = Counter(
+    "autoscaling_operation_outcomes_total",
+    "Autoscaling operation outcomes by direction.",
+    ["direction", "outcome"],
+    registry=REGISTRY,
+)
+
+MIGRATION_JOBS = Gauge(
+    "shard_migration_jobs",
+    "Number of migration jobs by lifecycle status.",
+    ["status"],
+    registry=REGISTRY,
+)
+
+MIGRATION_RECORDS_PROCESSED = Gauge(
+    "shard_migration_records_processed",
+    "Total processed records across migration jobs by status.",
+    ["status"],
+    registry=REGISTRY,
+)
+
+MIGRATION_DURATION = Histogram(
+    "shard_migration_duration_seconds",
+    "Duration of completed and failed migrations.",
+    ["outcome"],
+    buckets=(1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600),
+    registry=REGISTRY,
+)
+
+MIGRATION_FAILURES = Counter(
+    "shard_migration_failures_total",
+    "Total number of migrations that entered the FAILED state.",
+    registry=REGISTRY,
+)
+
 
 def install_metrics(app, service: str) -> None:
     """Install HTTP metrics middleware and expose the Prometheus endpoint."""
