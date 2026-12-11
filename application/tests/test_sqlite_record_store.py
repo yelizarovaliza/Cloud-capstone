@@ -647,3 +647,142 @@ def test_snapshot_includes_legacy_migrated_records(tmp_path):
     assert snapshot.states[0].value == {"name": "Legacy"}
     assert snapshot.states[0].version == 1
     assert snapshot.snapshot_offset == 0
+
+
+def test_import_migration_state_preserves_record_version(store):
+    record_version = RecordVersion(
+        timestamp="2026-12-10T10:00:00Z",
+        writerId="source-leader",
+    )
+    state = ReplicaRecordState(
+        tableName="Users",
+        partitionKey="migrated-user",
+        version=42,
+        recordVersion=record_version,
+        deleted=False,
+        value={"name": "Alice"},
+    )
+
+    assert store.import_migration_state(state) is True
+
+    imported = store.read_versioned("Users", "migrated-user")
+    assert imported == state
+
+    events = store.get_events("shard-1")
+    assert len(events) == 1
+    assert events[0].offset == 1
+    assert events[0].shard_id == "shard-1"
+    assert events[0].record_version == record_version
+
+
+def test_import_migration_state_preserves_tombstone(store):
+    record_version = RecordVersion(
+        timestamp="2026-12-10T10:00:02Z",
+        writerId="source-leader",
+    )
+    tombstone = ReplicaRecordState(
+        tableName="Users",
+        partitionKey="deleted-user",
+        version=2,
+        recordVersion=record_version,
+        deleted=True,
+        value=None,
+    )
+
+    assert store.import_migration_state(tombstone) is True
+
+    imported = store.read_versioned("Users", "deleted-user")
+    assert imported == tombstone
+    assert store.read("Users", "deleted-user") is None
+
+    events = store.get_events("shard-1")
+    assert len(events) == 1
+    assert events[0].operation == "DELETE"
+    assert events[0].value is None
+
+
+def test_import_migration_state_does_not_overwrite_newer_state(store):
+    newer_version = RecordVersion(
+        timestamp="2026-12-10T10:00:02Z",
+        writerId="destination-leader",
+    )
+    older_version = RecordVersion(
+        timestamp="2026-12-10T10:00:01Z",
+        writerId="source-leader",
+    )
+
+    newer_state = ReplicaRecordState(
+        tableName="Users",
+        partitionKey="user-1",
+        version=2,
+        recordVersion=newer_version,
+        deleted=False,
+        value={"name": "New"},
+    )
+    older_state = ReplicaRecordState(
+        tableName="Users",
+        partitionKey="user-1",
+        version=1,
+        recordVersion=older_version,
+        deleted=False,
+        value={"name": "Old"},
+    )
+
+    assert store.import_migration_state(newer_state) is True
+    assert store.import_migration_state(older_state) is False
+
+    assert store.read("Users", "user-1").value == {"name": "New"}
+    assert store.read_versioned("Users", "user-1") == newer_state
+    assert len(store.get_events("shard-1")) == 1
+
+
+def test_import_migration_state_is_idempotent(store):
+    state = ReplicaRecordState(
+        tableName="Users",
+        partitionKey="user-1",
+        version=1,
+        recordVersion=RecordVersion(
+            timestamp="2026-12-10T10:00:00Z",
+            writerId="source-leader",
+        ),
+        deleted=False,
+        value={"name": "Alice"},
+    )
+
+    assert store.import_migration_state(state) is True
+    assert store.import_migration_state(state) is False
+
+    assert len(store.get_events("shard-1")) == 1
+    assert store.get_last_offset("shard-1") == 1
+
+
+def test_imported_states_use_sequential_destination_offsets(store):
+    first = ReplicaRecordState(
+        tableName="Users",
+        partitionKey="user-1",
+        version=1,
+        recordVersion=RecordVersion(
+            timestamp="2026-12-10T10:00:00Z",
+            writerId="source-leader",
+        ),
+        deleted=False,
+        value={"name": "Alice"},
+    )
+    second = ReplicaRecordState(
+        tableName="Users",
+        partitionKey="user-2",
+        version=1,
+        recordVersion=RecordVersion(
+            timestamp="2026-12-10T10:00:01Z",
+            writerId="source-leader",
+        ),
+        deleted=True,
+        value=None,
+    )
+
+    assert store.import_migration_state(first) is True
+    assert store.import_migration_state(second) is True
+
+    events = store.get_events("shard-1")
+    assert [event.offset for event in events] == [1, 2]
+    assert [event.operation for event in events] == ["CREATE", "DELETE"]

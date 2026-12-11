@@ -1,11 +1,10 @@
 import json
-from multiprocessing.dummy import connection
 import sqlite3
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
-from dataclasses import dataclass
 
 from app.schemas.record_response import Record, ReplicaRecordState
 from app.schemas.record_version import (
@@ -728,6 +727,103 @@ class SQLiteRecordStore:
             deleted=False,
             value=json.loads(legacy_row[0]) if legacy_row is not None else None,
         )
+
+    def import_migration_state(
+        self,
+        state: ReplicaRecordState,
+    ) -> bool:
+        """Import one versioned state from another shard during migration.
+
+        Newer destination states are never overwritten. Accepted states are
+        appended to the destination replication log so its followers can
+        receive the migrated data through the normal synchronization flow.
+        """
+
+        if state.version < 1:
+            raise ValueError("Migration state version must be positive.")
+
+        with closing(self._connect()) as connection:
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                existing_row = connection.execute(
+                    """
+                    SELECT record_version_json
+                    FROM record_states
+                    WHERE table_name = ? AND partition_key = ?
+                    """,
+                    (state.table_name, state.partition_key),
+                ).fetchone()
+
+                existing_version = (
+                    RecordVersion.model_validate_json(existing_row[0])
+                    if existing_row is not None and existing_row[0] is not None
+                    else None
+                )
+
+                if (
+                    existing_version is not None
+                    and compare_versions(
+                        state.record_version,
+                        existing_version,
+                    )
+                    <= 0
+                ):
+                    connection.rollback()
+                    return False
+
+                operation = "DELETE" if state.deleted else "CREATE"
+
+                if state.deleted:
+                    connection.execute(
+                        """
+                        DELETE FROM records
+                        WHERE table_name = ? AND partition_key = ?
+                        """,
+                        (state.table_name, state.partition_key),
+                    )
+                else:
+                    connection.execute(
+                        """
+                        INSERT INTO records (
+                            table_name,
+                            partition_key,
+                            value_json
+                        )
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(table_name, partition_key)
+                        DO UPDATE SET value_json = excluded.value_json
+                        """,
+                        (
+                            state.table_name,
+                            state.partition_key,
+                            json.dumps(state.value),
+                        ),
+                    )
+
+                offset = self._allocate_next_offset(connection)
+
+                event = ReplicationEvent(
+                    shardId=self.shard_id,
+                    eventId=uuid4(),
+                    offset=offset,
+                    tableName=state.table_name,
+                    partitionKey=state.partition_key,
+                    operation=operation,
+                    version=state.version,
+                    recordVersion=state.record_version,
+                    value=state.value,
+                )
+
+                self._insert_event(connection, event)
+                self._store_record_state(connection, event)
+
+                connection.commit()
+                return True
+
+            except Exception:
+                connection.rollback()
+                raise
 
     def create_snapshot(self) -> RecordStoreSnapshot:
         """Read all record states and their replication watermark atomically.

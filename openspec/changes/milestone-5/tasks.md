@@ -37,11 +37,11 @@
 
 ## 4. Shard Rebalancing and Data Migration
 
-- [ ] 4.1 Define and persist migration job metadata.
-- [ ] 4.2 Implement migration lifecycle state transitions.
-- [ ] 4.3 Calculate keys whose owners change between ring topologies.
-- [ ] 4.4 Implement a consistent source snapshot and replication watermark.
-- [ ] 4.5 Implement version-preserving record state transfer.
+- [x] 4.1 Define and persist migration job metadata.
+- [x] 4.2 Implement migration lifecycle state transitions.
+- [x] 4.3 Calculate keys whose owners change between ring topologies.
+- [x] 4.4 Implement a consistent source snapshot and replication watermark.
+- [x] 4.5 Implement version-preserving record state transfer.
 - [ ] 4.6 Preserve deletion tombstones during migration.
 - [ ] 4.7 Implement replication log catch-up after the snapshot watermark.
 - [ ] 4.8 Implement a write barrier for the final migration phase.
