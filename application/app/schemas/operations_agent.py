@@ -3,6 +3,25 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class OperationsReplicaState(BaseModel):
+    replica_id: str
+    role: Literal["leader", "follower"]
+
+
+class OperationsShardGroupState(BaseModel):
+    shard_id: str
+    lifecycle_state: str
+    replicas: list[OperationsReplicaState] = Field(default_factory=list)
+    missing_replica_count: int = Field(default=0, ge=0)
+
+
+class OperationsMigrationState(BaseModel):
+    migration_id: str
+    status: str
+    source_shard_id: str | None = None
+    destination_shard_id: str | None = None
+
+
 class OperationsAgentInput(BaseModel):
     """Read-only system state provided to the operations agent."""
 
@@ -12,6 +31,9 @@ class OperationsAgentInput(BaseModel):
     unavailable_replicas: int = Field(default=0, ge=0)
     failed_migrations: int = Field(default=0, ge=0)
     incomplete_migrations: int = Field(default=0, ge=0)
+    shard_groups: list[OperationsShardGroupState] = Field(default_factory=list)
+    migrations: list[OperationsMigrationState] = Field(default_factory=list)
+    unavailable_shard_groups: int = Field(default=0, ge=0)
 
 
 class OperationsRecommendation(BaseModel):

@@ -138,3 +138,118 @@ class PrometheusMetricsClient:
         }
 
         return sorted(active_alert_names)
+
+    async def get_p99_latency_samples(
+        self,
+        observation_window_seconds: int,
+    ) -> list[float] | None:
+        """Return p99 samples covering the full observation window."""
+        import time
+
+        if (
+            isinstance(observation_window_seconds, bool)
+            or not isinstance(observation_window_seconds, int)
+            or observation_window_seconds <= 0
+        ):
+            raise ValueError("Observation window must be positive.")
+
+        step_seconds = 30
+        end = time.time()
+        start = end - observation_window_seconds
+
+        query = (
+            "histogram_quantile(0.99, "
+            "sum by (le) (rate("
+            "http_request_duration_seconds_bucket"
+            '{service="coordinator"}[1m])))'
+        )
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds,
+                transport=self.transport,
+            ) as client:
+                response = await client.get(
+                    f"{self.prometheus_url}/api/v1/query_range",
+                    params={
+                        "query": query,
+                        "start": start,
+                        "end": end,
+                        "step": step_seconds,
+                    },
+                )
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise PrometheusQueryError(
+                "Could not retrieve p99 latency samples."
+            ) from exc
+
+        if not isinstance(payload, dict) or payload.get("status") != "success":
+            raise PrometheusQueryError(
+                "Prometheus returned an unsuccessful range query."
+            )
+
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            raise PrometheusQueryError("Prometheus returned an invalid range query.")
+
+        results = data.get("result")
+
+        if not isinstance(results, list):
+            raise PrometheusQueryError("Prometheus returned an invalid range query.")
+
+        if not results:
+            return None
+
+        if len(results) != 1 or not isinstance(results[0], dict):
+            raise PrometheusQueryError(
+                "Prometheus returned an unexpected number of p99 series."
+            )
+
+        values = results[0].get("values")
+
+        if not isinstance(values, list):
+            raise PrometheusQueryError("Prometheus returned invalid p99 samples.")
+
+        samples = []
+        timestamps = []
+
+        for item in values:
+            if not isinstance(item, list) or len(item) != 2:
+                raise PrometheusQueryError(
+                    "Prometheus returned a malformed p99 sample."
+                )
+
+            try:
+                if isinstance(item[0], bool) or isinstance(item[1], bool):
+                    raise TypeError("p99 sample values must be numeric.")
+                timestamp = float(item[0])
+                value = float(item[1])
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise PrometheusQueryError(
+                    "Prometheus returned a non-numeric p99 sample."
+                ) from exc
+
+            if not (math.isfinite(timestamp) and math.isfinite(value) and value >= 0):
+                raise PrometheusQueryError("Prometheus returned an invalid p99 sample.")
+
+            if timestamps and timestamp <= timestamps[-1]:
+                raise PrometheusQueryError("Prometheus returned unordered p99 samples.")
+
+            timestamps.append(timestamp)
+            samples.append(value * 1000)
+
+        minimum_samples = max(
+            2,
+            int(observation_window_seconds / step_seconds * 0.8),
+        )
+        minimum_coverage = observation_window_seconds - step_seconds
+
+        if (
+            len(samples) < minimum_samples
+            or timestamps[-1] - timestamps[0] < minimum_coverage
+        ):
+            return None
+
+        return samples

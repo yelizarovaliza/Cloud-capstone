@@ -61,11 +61,11 @@
 
 ## 6. Read-Only Operations Agent
 
-- [ ] 6.1 Define a minimal recommendation input and output schema.
-- [ ] 6.2 Retrieve relevant Prometheus metrics and active alerts.
-- [ ] 6.3 Read current shard group, replica, and migration state.
+- [x] 6.1 Define a minimal recommendation input and output schema.
+- [x] 6.2 Retrieve relevant Prometheus metrics and active alerts.
+- [x] 6.3 Read current shard group, replica, and migration state.
 - [ ] 6.4 Detect sustained high and low p99 latency.
-- [ ] 6.5 Detect unavailable replicas/groups and failed or incomplete migrations.
+- [x] 6.5 Detect unavailable replicas/groups and failed or incomplete migrations.
 - [ ] 6.6 Return recommendations with action, reason, supporting evidence, expected benefit, and risks.
 - [ ] 6.7 Verify that the agent cannot directly execute scaling or migration operations.
 - [ ] 6.8 Add automated tests for recommendations and read-only boundaries.
