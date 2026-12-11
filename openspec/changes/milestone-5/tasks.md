@@ -26,7 +26,7 @@
 
 ## 3. Local Shard Group Provisioning
 
-- [ ] 3.1 Define a provisioning interface independent of Docker.
+- [x] 3.1 Define a provisioning interface independent of Docker.
 - [ ] 3.2 Implement the local Docker provisioning adapter.
 - [ ] 3.3 Support provisioning one Leader and two Followers.
 - [ ] 3.4 Generate unique shard and replica identifiers.

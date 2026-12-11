@@ -2,13 +2,17 @@ services:
   coordinator:
     build:
       context: ./application
+    image: cloud-capstone-application:local
     container_name: capstone-coordinator
     environment:
       SHARD_REGISTRY_DB_PATH: /data/coordinator-registry.sqlite3
-    ports:
-      - "8000:8000"
+      SHARD_IMAGE: cloud-capstone-application:local
+      DOCKER_NETWORK_NAME: cloud-capstone
+      SHARD_PROVISIONING_TOKEN: ${SHARD_PROVISIONING_TOKEN:-}
+      COORDINATOR_URL: http://coordinator:8000
     volumes:
       - coordinator_data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
     healthcheck:
       test:
@@ -23,6 +27,7 @@ services:
   shard-leader:
     build:
       context: ./application
+    image: cloud-capstone-application:local
     container_name: capstone-shard-leader
     command: uvicorn app.shard.main:app --host 0.0.0.0 --port 8000
     environment:
@@ -42,6 +47,7 @@ services:
   shard-follower-1:
     build:
       context: ./application
+    image: cloud-capstone-application:local
     container_name: capstone-shard-follower-1
     command: uvicorn app.shard.main:app --host 0.0.0.0 --port 8000
     environment:
@@ -61,6 +67,7 @@ services:
   shard-follower-2:
     build:
       context: ./application
+    image: cloud-capstone-application:local
     container_name: capstone-shard-follower-2
     command: uvicorn app.shard.main:app --host 0.0.0.0 --port 8000
     environment:
@@ -117,3 +124,7 @@ volumes:
   shard_follower_2_data:
   prometheus_data:
   grafana_data:
+
+networks:
+  default:
+    name: cloud-capstone
