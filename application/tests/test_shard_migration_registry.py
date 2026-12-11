@@ -263,3 +263,48 @@ def test_completed_migration_is_terminal(registry):
 
     with pytest.raises(InvalidMigrationTransitionError):
         registry.transition(job.migration_id, MigrationStatus.COPYING)
+
+
+def test_interrupted_migration_can_be_retried_after_registry_restart(tmp_path):
+    database_path = tmp_path / "migrations.sqlite3"
+
+    first_registry = ShardMigrationRegistry(database_path)
+    job = first_registry.create_job("shard-a", "shard-b")
+
+    first_registry.transition(job.migration_id, MigrationStatus.COPYING)
+    first_registry.set_snapshot_offset(job.migration_id, 10)
+    first_registry.update_progress(
+        job.migration_id,
+        last_processed_offset=15,
+        records_processed=4,
+    )
+    first_registry.close()
+
+    second_registry = ShardMigrationRegistry(database_path)
+
+    interrupted = second_registry.get_job(job.migration_id)
+
+    assert interrupted.status == MigrationStatus.COPYING
+    assert interrupted.snapshot_offset == 10
+    assert interrupted.last_processed_offset == 15
+    assert interrupted.records_processed == 4
+
+    second_registry.transition(
+        job.migration_id,
+        MigrationStatus.FAILED,
+        error_message="Coordinator restarted during migration.",
+    )
+
+    retried = second_registry.transition(
+        job.migration_id,
+        MigrationStatus.COPYING,
+    )
+
+    assert retried.status == MigrationStatus.COPYING
+    assert retried.snapshot_offset is None
+    assert retried.last_processed_offset == 0
+    assert retried.records_processed == 0
+    assert retried.verification_passed is False
+    assert retried.error_message is None
+
+    second_registry.close()

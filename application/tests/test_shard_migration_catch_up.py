@@ -391,3 +391,62 @@ def test_commit_verified_migration_rejects_missing_destination():
         service.commit_verified_migration(job.migration_id, shard_registry)
 
     assert shard_registry.get_topology("committed") == ("source",)
+
+
+def test_failed_catch_up_can_be_retried(tmp_path, monkeypatch):
+    source = create_store(tmp_path, "source")
+    destination = create_store(tmp_path, "destination")
+    registry = ShardMigrationRegistry()
+    job = create_migration(registry, "source", "destination")
+
+    source.create("users", "user-1", {"name": "Alice"})
+
+    original_import = destination.import_migration_state
+    attempts = 0
+
+    def fail_once(state):
+        nonlocal attempts
+        attempts += 1
+
+        if attempts == 1:
+            raise RuntimeError("Temporary destination failure.")
+
+        original_import(state)
+
+    monkeypatch.setattr(
+        destination,
+        "import_migration_state",
+        fail_once,
+    )
+
+    service = ShardMigrationCatchUp(registry)
+
+    with pytest.raises(RuntimeError, match="Temporary destination failure"):
+        service.catch_up(
+            job.migration_id,
+            source,
+            destination,
+            {("users", "user-1")},
+        )
+
+    failed = registry.get_job(job.migration_id)
+
+    assert failed.status == MigrationStatus.FAILED
+    assert failed.error_message == "Temporary destination failure."
+
+    registry.transition(
+        job.migration_id,
+        MigrationStatus.COPYING,
+    )
+    registry.set_snapshot_offset(job.migration_id, 0)
+
+    result = service.catch_up(
+        job.migration_id,
+        source,
+        destination,
+        {("users", "user-1")},
+    )
+
+    assert result.records_processed == 1
+    assert destination.read("users", "user-1").value == {"name": "Alice"}
+    assert registry.get_job(job.migration_id).status == MigrationStatus.CATCHING_UP
