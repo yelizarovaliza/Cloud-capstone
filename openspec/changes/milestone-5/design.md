@@ -1,351 +1,241 @@
-# Design: Milestone 5
+# Design: Milestone 5 Minimal Implementation
 
-## 1. Existing Architecture
+## 1. Design Principles
 
-The current system consists of:
+Milestone 5 extends the existing implementation instead of replacing it.
 
-- A FastAPI Coordinator exposing the public key-value API.
-- A consistent hash ring used for logical shard selection.
-- A SQLite-backed persistent Shard Registry.
-- Logical shard groups with one Leader and two Followers.
-- SQLite storage on each physical replica.
-- An append-only replication log maintained by each Leader.
-- Pull-based asynchronous Follower synchronization.
-- Prometheus metrics collection.
-- Grafana dashboards and alert rules.
-- An MCP server with explicit authorization.
+The implementation must:
 
-Milestone 5 extends this architecture without replacing the existing public API, replication model, record versioning, or monitoring stack.
+- Reuse existing services and interfaces.
+- Keep scaling policy independent of Docker-specific provisioning.
+- Use p99 request latency as the primary scaling signal.
+- Preserve the existing replication and migration semantics.
+- Prevent unsafe topology changes.
+- Keep the Operations Agent read-only.
+- Reuse the existing Prometheus and Grafana stack.
+- Remain reproducible in the local Docker environment.
 
-The main architectural change is the introduction of dynamic logical shard group membership and a controlled data migration mechanism.
+The replication factor remains three: one Leader and two Followers per logical shard group.
 
-## 2. Logical Shard Group Management
+## 2. Existing Architecture
 
-A logical shard group remains the unit of partitioning and routing.
+The system already contains:
 
-Each group MUST contain:
+- FastAPI Coordinator.
+- Consistent-hash routing.
+- Persistent Shard Registry.
+- Committed and target topology.
+- Logical shard group lifecycle management.
+- Local Docker provisioning adapter.
+- Leader and Follower processes.
+- SQLite storage and replication log.
+- Snapshot-and-catch-up migration services.
+- Migration state tracking.
+- Prometheus metrics and alerts.
+- Grafana dashboards.
+- Existing YCSB binding and M2 baseline.
 
-- One Leader.
-- Two Followers.
-- Three unique replica registrations.
-- Independent persistent storage for each physical replica.
+These components remain the foundation of M5.
 
-The replication factor remains three.
+The autoscaling controller must call existing provisioning and migration services instead of implementing another provisioning or migration mechanism.
 
-The Coordinator will maintain logical shard group membership and lifecycle information.
+## 3. Autoscaling Controller
 
-Proposed lifecycle states:
+### 3.1. Input Data
 
-- PROVISIONING: physical replicas are being created.
-- INITIALIZING: replicas are registering and becoming healthy.
-- ACTIVE: the group is available for normal routing.
-- REBALANCING: data migration involving the group is in progress.
-- DRAINING: the group is being removed after data evacuation.
-- UNAVAILABLE: the group cannot satisfy its required availability conditions.
+The controller periodically evaluates:
 
-Membership and lifecycle state are stored in SQLite and restored when the
-Coordinator starts. `SHARD_REGISTRY_DB_PATH` selects the database file; the
-Docker Compose Coordinator mounts it on the persistent `coordinator_data`
-volume. A group can transition to ACTIVE only after one Leader and two
-Followers are registered. Health-based readiness and committed-topology
-filtering remain separate follow-up work.
+- Coordinator request p99 latency from Prometheus.
+- Number of active logical shard groups.
+- Configured minimum and maximum group counts.
+- Current scaling cooldown.
+- Current provisioning or migration activity.
 
-## 3. Dynamic Provisioning
+Prometheus query failures or missing latency data must not trigger destructive scaling decisions.
 
-A new logical shard group must be provisioned as a complete group.
+### 3.2. Configuration
 
-The provisioning sequence is:
+The following values must be configurable through application settings:
 
-1. Request creation of a new logical shard group.
-2. Allocate a unique shard ID.
-3. Start one Leader and two Followers.
-4. Register all three replicas with the Coordinator.
-5. Verify the expected replica roles and registrations.
-6. Verify health of all replicas.
-7. Mark the group ready for rebalancing.
-8. Include it in the target routing topology.
+- Scale-up p99 threshold.
+- Scale-down p99 threshold.
+- Scale-up observation window.
+- Scale-down observation window.
+- Scaling evaluation interval.
+- Cooldown duration.
+- Minimum logical shard group count.
+- Maximum logical shard group count.
 
-A partially initialized group MUST NOT receive ordinary client traffic.
+The scale-up threshold must be greater than the scale-down threshold to provide hysteresis and reduce unnecessary topology changes.
 
-The local implementation will use Docker-based provisioning.
+Configuration must be validated. Invalid thresholds, observation windows, cooldown values, or group limits must not silently produce scaling actions.
 
-The provisioning mechanism must be isolated behind an interface so that the scaling policy does not depend directly on Docker-specific commands.
+### 3.3. Scale-Up Policy
 
-Docker provisioning is a local demonstration mechanism, not a claim of production cloud autoscaling.
+Scale-up is eligible when:
 
-## 4. Consistent Hash Ring and Routing
+1. p99 latency remains above the configured upper threshold for the complete scale-up observation window.
+2. The current active group count is below the configured maximum.
+3. No conflicting provisioning, migration, or scaling operation is active.
+4. The cooldown has expired.
+5. Required monitoring data is available.
 
-The existing SHA-256 consistent hash implementation and 128 virtual nodes per logical shard are retained.
+When eligible, the controller must:
 
-The routing system must distinguish:
+1. Request provisioning through the existing provisioning service.
+2. Wait for the new logical group to register and become ready.
+3. Use the existing migration workflow to transfer the affected records.
+4. Commit the new topology only after migration verification succeeds.
+5. Record the scaling outcome.
 
-- Current committed ring: used for normal client requests.
-- Target ring: represents the desired topology after a membership change.
+A newly provisioned group must not receive normal client traffic before it is ready and the corresponding topology change is committed.
 
-The target ring is calculated when a shard group is added or removed.
+### 3.4. Scale-Down Policy
 
-A ring change MUST NOT immediately redirect requests to a destination that does not yet contain the required data.
+Scale-down is eligible when:
 
-The committed ring is updated only after the corresponding migration has been successfully completed and verified.
+1. p99 latency remains below the configured lower threshold for the complete scale-down observation window.
+2. Removing a group does not violate the configured minimum group count.
+3. No conflicting operation is active.
+4. The cooldown has expired.
+5. The selected group can be safely evacuated.
 
-The router must use the committed topology while migration is in progress.
+Scale-down must reuse the existing shard evacuation and migration workflow.
 
-## 5. Shard Rebalancing
+The source group must not be stopped or removed before migration verification and topology commit succeed.
 
-### 5.1. Migration Job
+If evacuation fails, the committed topology must remain valid and the source group must remain available.
 
-Each topology change creates a migration job.
-
-The job must record:
-
-- Unique migration ID.
-- Source shard group.
-- Destination shard group.
-- Migration status.
-- Snapshot replication offset.
-- Last processed offset.
-- Number of processed records.
-- Number of failed records.
-- Start and completion timestamps.
-- Verification result.
-
-Proposed migration states:
-
-- PENDING
-- COPYING
-- CATCHING_UP
-- VERIFYING
-- COMPLETED
-- FAILED
-
-Migration state must be persisted so that its status can be inspected after a Coordinator restart.
-
-### 5.2. Migration Protocol
-
-Migration will use a snapshot-and-catch-up approach based on the existing Leader replication log.
-
-The sequence is:
-
-1. Calculate which keys change owners between the current and target rings.
-2. Create a migration job for the affected source and destination groups.
-3. Record a consistent source snapshot and its replication log high-watermark.
-4. Copy the affected record states to the destination.
-5. Preserve record versions and deletion tombstones.
-6. Continue processing source replication events after the snapshot watermark.
-7. Enter a short write barrier for the keys being transferred.
-8. Catch up all remaining relevant events.
-9. Verify the destination state against the source state at the migration boundary.
-10. Commit the new routing topology.
-11. Release the write barrier.
-12. Mark the migration job COMPLETED.
-
-The write barrier must be limited to affected keys or migration partitions rather than unnecessarily stopping the entire cluster.
-
-The implementation must define how requests encountering the barrier are handled. They must not silently lose writes or report success before the operation is safely accepted.
-
-### 5.3. Version and Tombstone Preservation
-
-Migration MUST preserve:
-
-- Record values.
-- Record versions.
-- Deletion tombstones.
-- Version comparison semantics.
-- Relevant replication ordering information.
-
-A stale record MUST NOT overwrite a newer destination state.
-
-A deleted record MUST NOT be resurrected by an older snapshot or replication event.
-
-The migration implementation must reuse the existing LWW version comparison behavior.
-
-### 5.4. Failure and Recovery
-
-If migration fails:
-
-- The migration job must remain inspectable.
-- The current committed routing topology must remain valid.
-- The source data must not be deleted.
-- An incomplete destination must not become the committed owner.
-- The migration must be retryable or explicitly marked for operator intervention.
-
-The system must not automatically remove the source group after an unsuccessful migration.
-
-### 5.5. Scale-Down
-
-Scale-down requires a complete evacuation of the selected shard group.
-
-The sequence is:
-
-1. Select an eligible group.
-2. Mark it DRAINING.
-3. Exclude it from the target topology.
-4. Migrate its data to remaining groups.
-5. Verify the destination state.
-6. Commit the new ring.
-7. Confirm that the group no longer owns records.
-8. Stop its physical replicas.
-9. Retain enough migration metadata for operational inspection.
-
-A group must never be removed while it remains the only available owner of records.
-
-## 6. Autoscaling Architecture
-
-A scaling controller will periodically evaluate cluster performance using Prometheus.
-
-The primary scaling indicator is p99 request latency.
-
-The controller will evaluate:
-
-- Current p99 latency.
-- Configured scale-up threshold.
-- Configured scale-down threshold.
-- Observation duration.
-- Current number of active logical shard groups.
-- Minimum and maximum group limits.
-- Current migration activity.
-- Cooldown state.
-
-The controller must distinguish a scaling recommendation from an executed scaling operation.
-
-### 6.1. Scale-Up
-
-Scale-up is considered when p99 latency remains above the configured upper threshold for the required observation window.
-
-The controller must:
-
-1. Verify that the maximum group limit has not been reached.
-2. Verify that no conflicting scaling operation is active.
-3. Request provisioning of a new group.
-4. Wait for all three replicas to become healthy.
-5. Initiate rebalancing.
-6. Record the scaling result.
-
-### 6.2. Scale-Down
-
-Scale-down is considered when p99 latency remains below the configured lower threshold for the required observation window.
-
-The controller must additionally verify:
-
-- The minimum group count will be preserved.
-- No migration is already active.
-- The selected group can be evacuated safely.
-- The cluster has sufficient remaining capacity.
-
-Scale-down must use the migration and evacuation protocol.
-
-### 6.3. Stability Controls
+### 3.5. Stability and Concurrency
 
 The controller must implement:
 
-- Separate upper and lower thresholds.
-- Configurable observation windows.
-- Configurable cooldown.
-- Minimum and maximum shard group counts.
-- Protection against overlapping scaling operations.
-- Protection against scale-down during an incomplete migration.
+- Separate scale-up and scale-down thresholds.
+- Independent observation windows.
+- Cooldown after a scaling operation.
+- Minimum and maximum active group limits.
+- A single active scaling operation at a time.
+- Protection against starting scaling during an incompatible migration.
+- Safe behavior when Prometheus data is unavailable.
 
-Scaling thresholds must be configurable through application settings.
+A failed operation must not be reported as successful. The controller must preserve the current committed topology.
 
-### 6.4. Local Provisioning Boundary
+## 4. Existing Migration Workflow
 
-The scaling policy must be independent of the local Docker provisioning implementation.
+The existing snapshot-and-catch-up migration implementation is reused.
 
-The local provisioning adapter will run in the development environment and interact with the Docker Engine to manage the predefined shard group services.
+The required workflow is:
 
-The implementation must document the local provisioning prerequisites and security implications of Docker Engine access.
+1. Calculate the target topology.
+2. Identify records whose ownership changes.
+3. Capture the source snapshot and replication watermark.
+4. Transfer record states while preserving versions and tombstones.
+5. Catch up relevant replication events.
+6. Apply the final write barrier.
+7. Verify destination state.
+8. Commit the target topology only after successful verification.
+9. Release the write barrier.
+10. Complete the migration job.
 
-## 7. Operations Agent
+The migration implementation must remain retryable and must not expose an incomplete destination as the committed owner.
 
-The operations agent will provide operational analysis using existing Prometheus metrics and alerts.
+M5 work in this area is limited to verifying the complete workflow and correcting any missing integration or recovery behavior. A second migration implementation must not be introduced.
 
-It will be implemented as a deterministic, policy-based component.
+## 5. Operations Agent
 
-The agent will analyze:
+The Operations Agent is a deterministic, policy-based component.
+
+It must be read-only and must not directly provision, stop, migrate, or modify shard groups.
+
+### 5.1. Inputs
+
+The agent may use:
 
 - p99 request latency.
-- Request throughput.
-- Request error rate.
+- Request throughput and error rate when available.
 - Active logical shard group count.
-- Replica availability.
-- Replication lag.
-- Migration status.
-- Active monitoring alerts.
+- Replica health information.
+- Existing Prometheus alerts.
+- Current migration and scaling operation state.
 
-The agent must recognize at least the following situations:
+The implementation should reuse existing monitoring and cluster-state interfaces.
 
-1. Sustained high latency.
-2. Sustained low latency.
-3. Uneven shard distribution or a relevant imbalance condition.
-4. Unavailable replicas or logical shard groups.
-5. Excessive replication lag.
-6. Incomplete or failed migrations.
+### 5.2. Recommendations
 
-Each recommendation must contain:
+The agent must identify at least:
+
+- Sustained high latency.
+- Sustained low latency.
+- Unavailable replicas or logical shard groups.
+- Active or failed migration requiring attention.
+
+Each recommendation must include:
 
 - Recommended action.
-- Explanation.
-- Supporting metrics.
-- Relevant alerts.
-- Current cluster state.
-- Expected operational benefit.
-- Potential risks.
+- Short explanation.
+- Supporting metrics or alerts.
+- Relevant cluster state.
+- Expected benefit.
+- Potential risk.
 
-The agent must not directly execute scaling, migration, or destructive operations.
+Recommendations must distinguish between a suggested action and an operation that has actually been executed.
 
-It must not treat untrusted stored record content as operational instructions.
+No external AI service is required.
 
-The existing MCP authorization model must remain intact.
+## 6. Health and Version
 
-## 8. Health Checks and Build Version
+The existing Shard health endpoint already exposes process and replica readiness information.
 
-The Coordinator and Shards already expose basic health endpoints.
+M5 must preserve this behavior and verify that the endpoint reports the relevant readiness state.
 
-Milestone 5 will extend health information to include relevant cluster readiness information.
+The Coordinator health endpoint must expose sufficient information to distinguish:
 
-The implementation will expose:
+- Process availability.
+- Storage readiness.
+- Cluster or shard group readiness, where applicable.
 
-- GET /health
-- GET /version
+The application must expose:
 
-The version endpoint must provide:
+`GET /version`
+
+The response must contain:
 
 - Application name.
 - Application version.
 - Build identifier.
 
-Health and readiness information must distinguish a running process from a fully initialized logical shard group.
+The version information must be obtained from application configuration or build metadata and must have a documented local fallback.
 
-A group with incomplete replica registration must not be reported as fully ready.
+Health endpoints must not expose record values, credentials, or other sensitive information.
 
-## 9. Observability
+## 7. Observability
 
-The existing Prometheus and Grafana stack will be extended.
+M5 must reuse the existing Prometheus and Grafana infrastructure.
 
-Additional metrics should cover:
+Existing active-group and lifecycle metrics must be retained rather than duplicated.
 
-- Active logical shard group count.
-- Shard lifecycle states.
-- Scaling decisions.
-- Scaling operation outcomes.
-- Current migration jobs.
+Only the missing metrics required for M5 must be added, including:
+
+- Scaling decisions by bounded outcome and direction labels.
+- Scaling operation success or failure.
+- Current scaling operation state, if needed.
+- Migration progress or processed record count.
 - Migration duration.
-- Records migrated.
-- Migration failures.
-- Migration progress.
-- Autoscaling cooldown state.
+- Migration failure count.
 
-Metrics must use bounded labels and avoid record keys, migration-specific unbounded identifiers, or other high-cardinality values as metric labels.
+Metric labels must remain bounded. Record keys, unique migration IDs, and other unbounded identifiers must not be used as metric labels.
 
-Migration-specific details belong in structured logs and operational APIs.
+Detailed migration identifiers and failure information belong in structured logs or existing operational interfaces.
 
-The Grafana dashboard will be extended to display scaling and migration activity.
+The existing Grafana dashboard must be extended only where needed to display scaling and migration behavior.
 
-## 10. Benchmarking
+## 8. YCSB Evaluation
 
-The existing YCSB binding and M2 baseline will be reused.
+The existing YCSB binding and M2 baseline must be reused.
 
-The benchmark must include:
+No new YCSB client or duplicate baseline is required.
+
+The following scenarios must be executed:
 
 1. Gradual load increase.
 2. Sudden load spike.
@@ -358,63 +248,67 @@ For each scenario, record:
 - p95 latency.
 - p99 latency.
 - Error rate.
-- Active shard group count.
-- Scaling decisions.
-- Provisioning duration.
-- Migration duration.
-- Final record distribution.
+- Active logical shard group count over time.
+- Scaling decisions and outcomes.
+- Provisioning and migration duration, where applicable.
 
-The final report must compare M5 results with the existing M2 baseline.
+The results must be compared with the existing M2 baseline.
 
-Benchmark configuration and workload parameters must be documented so that the measurements are reproducible.
+Workload parameters, execution commands, and measurement limitations must be documented.
 
-## 11. Compatibility
+## 9. Testing
+
+Required tests must cover:
+
+- Scale-up threshold and observation window.
+- Scale-down threshold and observation window.
+- Hysteresis behavior.
+- Cooldown.
+- Minimum and maximum group limits.
+- Prevention of overlapping scaling operations.
+- Missing or failed Prometheus data.
+- Provisioning failure.
+- Migration failure and retry.
+- Successful scale-up topology commit.
+- Safe scale-down and evacuation.
+- Operations Agent recommendations.
+- Read-only Operations Agent behavior.
+- Coordinator and Shard health responses.
+- Version endpoint.
+- New Prometheus metrics.
+- Existing M2, M3, and M4 regression behavior.
+
+Tests must use deterministic metric values and controlled service dependencies. They must not require a live AWS environment.
+
+## 10. Compatibility and Operational Boundaries
 
 The implementation must preserve:
 
 - Existing public Coordinator API behavior.
-- Existing M2 consistent hash key format.
-- Existing virtual node configuration unless explicitly changed through an approved decision.
+- Existing consistent-hash key format and virtual-node configuration.
 - Three replicas per logical shard group.
-- Leader-only write behavior.
-- Existing replication log semantics.
-- Persisted Follower synchronization offsets.
-- Record version and LWW comparison behavior.
-- Deletion tombstones.
-- M4 metrics, logs, alerts, and MCP authorization.
+- Leader-only writes.
+- Existing replication log ordering and synchronization behavior.
+- Record version comparison and tombstones.
+- Existing monitoring, alerting, and MCP authorization.
 
-Any required storage schema changes must be backward-compatible or have an explicitly documented migration.
+The local Docker provisioner is a demonstration adapter, not a production cloud autoscaler.
 
-## 12. Verification
+The Operations Agent is advisory only.
 
-Verification must include:
+Automatic Leader election, Kubernetes orchestration, AWS deployment, and destructive autonomous operations remain out of scope.
 
-- Dynamic shard group registration tests.
-- Persistent membership recovery tests.
-- Provisioning failure tests.
-- Replica readiness tests.
-- Consistent hash topology change tests.
-- Snapshot migration tests.
-- Concurrent write and delete migration tests.
-- Replication event catch-up tests.
-- Record version and tombstone preservation tests.
-- Migration failure and retry tests.
-- Routing cutover tests.
-- Safe shard evacuation tests.
-- Scale-up policy tests.
-- Scale-down policy tests.
-- Cooldown and threshold boundary tests.
-- Maximum and minimum group limit tests.
-- Operations agent recommendation tests.
-- Health and version endpoint tests.
-- Prometheus metric tests.
-- YCSB benchmark scenarios.
-- Regression tests for M2, M3, and M4.
+## 11. Completion Criteria
 
-## 13. Operational Limitations
+Milestone 5 is complete when:
 
-The local implementation is intended to demonstrate the required distributed system behavior.
-
-It does not claim production-grade cloud autoscaling, fault-tolerant orchestration, or unrestricted autonomous operations.
-
-Automatic Leader election, multi-Leader replication, and automatic destructive agent actions remain outside scope.
+- The existing migration workflow is verified end to end.
+- Autoscaling reacts to sustained p99 conditions and respects all safety limits.
+- Scale-up provisions and safely integrates a new logical shard group.
+- Scale-down evacuates a group before removing it from the committed topology.
+- The Operations Agent returns explainable read-only recommendations.
+- Health and version endpoints expose the required information.
+- Scaling and migration behavior can be observed using the existing monitoring stack.
+- All three YCSB scenarios have recorded results.
+- Existing regression tests pass.
+- Documentation describes configuration, operation, limitations, and local demonstration steps.

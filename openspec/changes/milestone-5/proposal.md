@@ -1,77 +1,94 @@
-# Milestone 5: Autoscaling, Shard Rebalancing, and Operations Agent
+# Milestone 5: Minimal Production-Readiness Scope
 
 ## Why
 
-Milestones 2 and 3 introduced consistent-hash sharding and replicated logical shard groups. Milestone 4 added observability, failure detection, Prometheus metrics, Grafana dashboards, and an MCP interface.
+Milestones 2–4 established the distributed key-value store, consistent-hash sharding, replication, observability, and operational interfaces.
 
-However, the system still has a static shard topology. It cannot automatically react to sustained request latency, provision additional logical shard groups, or redistribute existing records when the topology changes.
+Milestone 5 builds on that existing functionality. Dynamic shard group management, local Docker provisioning, shard lifecycle management, and the core snapshot-and-catch-up migration implementation have already been developed.
 
-Milestone 5 addresses these limitations by introducing latency-based autoscaling, safe shard rebalancing, and an operations agent that analyzes monitoring data and recommends operational actions.
+The remaining work is to connect these capabilities into a minimal, testable autoscaling workflow, provide read-only operational recommendations, expose sufficient health and build information, and demonstrate the behavior through repeatable benchmarks.
 
-The implementation must extend the existing Coordinator, Shard Registry, consistent hash ring, replication model, and monitoring stack without replacing their established responsibilities.
+This change intentionally avoids reimplementing existing functionality or introducing infrastructure that is not required by the assignment.
 
 ## What Changes
 
-- Introduce dynamic logical shard group membership.
-- Support provisioning and registration of additional shard groups.
-- Implement persistent shard membership and lifecycle states.
-- Implement data migration when consistent hash ring membership changes.
-- Preserve record versions, deletion tombstones, and replication semantics during migration.
-- Introduce a scaling controller driven by Prometheus p99 request latency.
-- Define configurable scale-up and scale-down policies.
-- Add cooldown and observation windows to prevent unstable scaling decisions.
-- Implement safe shard group removal after data evacuation.
-- Introduce an operations agent that analyzes metrics and alerts.
-- Generate explainable operational recommendations.
-- Extend cluster health information and expose application build version.
-- Add YCSB benchmark scenarios for gradual load increase, sudden load spike, and sustained high load.
-- Compare M5 performance with the existing M2 baseline.
-- Add automated tests, architecture documentation, operational runbooks, and a reproducible local demonstration.
+- Verify and finalize the existing shard migration workflow, including safe topology commit after migration verification.
+- Implement an autoscaling controller driven by Prometheus p99 request latency.
+- Support scale-up and scale-down decisions using configurable thresholds and observation windows.
+- Add cooldown, minimum and maximum shard group limits, and protection against overlapping scaling operations.
+- Reuse the existing provisioning, lifecycle, registry, and migration services when executing scaling operations.
+- Implement a deterministic, read-only Operations Agent that analyzes relevant metrics and alerts and produces explainable recommendations.
+- Extend Coordinator health information and provide a build version endpoint.
+- Reuse the existing Prometheus and Grafana infrastructure, adding only the metrics and dashboard information required to observe autoscaling and migration.
+- Run three YCSB scenarios: gradual load increase, sudden load spike, and sustained high load.
+- Compare the results with the existing M2 baseline.
+- Update the M5 documentation and root README.
+
+## Existing Functionality to Reuse
+
+The following capabilities are considered existing implementation and must not be rebuilt:
+
+- Persistent logical shard group registry and lifecycle states.
+- Committed and target topology management.
+- Local Docker provisioning of a Leader and two Followers.
+- Replica registration and readiness checks.
+- Snapshot-based data migration.
+- Replication-log catch-up.
+- Version and tombstone preservation.
+- Migration verification and safe topology commit.
+- Existing Prometheus metrics, Grafana dashboards, and alerting.
+- Existing YCSB binding and M2 benchmark results.
+
+Any remaining work in these areas is limited to integration verification, missing tests, or small corrections discovered during verification.
 
 ## Scope
 
 ### In Scope
 
-- Dynamic logical shard group membership.
-- Persistent cluster membership and shard lifecycle management.
-- Local shard group provisioning through Docker.
-- Latency-based autoscaling using Prometheus.
-- Configurable scaling thresholds and observation windows.
-- Safe data migration between logical shard groups.
-- Migration state tracking and recovery behavior.
-- Consistent hash ring updates.
-- Record version and tombstone preservation.
-- Replication-aware migration.
-- Safe scale-down and shard evacuation.
-- Read-only operations agent.
-- Explainable scaling and rebalancing recommendations.
-- Health checks and build version endpoint.
-- YCSB performance evaluation.
-- Regression tests for M2, M3, and M4 functionality.
-- Documentation and local demonstration.
+- p99-based autoscaling.
+- Configurable scale-up and scale-down thresholds.
+- Observation windows and cooldown.
+- Minimum and maximum logical shard group limits.
+- Prevention of concurrent scaling and migration operations.
+- Reuse of existing provisioning and migration services.
+- Safe scale-down through the existing evacuation workflow.
+- Deterministic read-only Operations Agent.
+- Explainable operational recommendations.
+- Coordinator and Shard health information.
+- Application build version endpoint.
+- Minimal additional Prometheus metrics.
+- Extension of the existing Grafana dashboard.
+- Three reproducible YCSB workload scenarios.
+- Comparison with the existing M2 baseline.
+- Automated tests and final documentation.
 
 ### Out of Scope
 
-- Production AWS autoscaling deployment.
-- Kubernetes or an external orchestration platform.
-- Multi-Leader replication.
+- AWS autoscaling deployment.
+- Kubernetes or another orchestration platform.
+- A new monitoring stack.
+- CPU-based scaling.
 - Automatic Leader election or Follower promotion.
-- Changes to the existing replication factor of three.
-- Replacing SQLite with a distributed database.
-- Replacing the existing replication log.
-- Unrestricted autonomous operations by an AI agent.
-- Automatic destructive actions without explicit authorization.
-- External AI API dependency for basic operational decisions.
-- Automatic deletion of persistent data without successful evacuation.
+- Changes to the replication factor.
+- Replacement of SQLite or the replication log.
+- Multi-Leader replication.
+- External AI API integration.
+- Autonomous execution of Operations Agent recommendations.
+- A new migration algorithm or replacement of the existing migration implementation.
+- Production-grade cloud deployment and infrastructure.
 
 ## Expected Outcome
 
-The system will support multiple logical shard groups, automatically identify sustained high-latency conditions, provision additional shard groups, and redistribute records while preserving record versions and deletion semantics.
+The Coordinator will be able to react to sustained p99 latency conditions by requesting the provisioning or safe removal of a logical shard group.
 
-The operations agent will analyze cluster metrics and alerts and produce explainable recommendations without directly modifying cluster state.
+Scaling decisions will respect configured thresholds, observation windows, cooldown, and group count limits. Scaling operations will reuse the existing provisioning and migration services.
 
-The final implementation will demonstrate autoscaling and rebalancing under multiple YCSB workload scenarios and compare the results with the existing M2 baseline.
+The Operations Agent will provide read-only, explainable recommendations based on monitoring data and cluster state.
 
-All required functionality must be reproducible in a local Docker-based environment.
+The system will expose sufficient health, version, scaling, and migration information to support local operation and demonstration.
 
-The implementation must preserve existing M2, M3, and M4 behavior unless an explicitly approved M5 requirement changes it.
+Three YCSB scenarios will demonstrate the autoscaling behavior and provide measurable results for comparison with the existing M2 baseline.
+
+All required functionality must be reproducible in the existing local Docker environment.
+
+Existing M2, M3, and M4 behavior must remain compatible.
