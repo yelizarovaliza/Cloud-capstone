@@ -56,27 +56,44 @@ class PrometheusMetricsClient:
                 "Failed to retrieve p99 latency from Prometheus."
             ) from exc
 
+        if not isinstance(payload, dict):
+            raise PrometheusQueryError("Prometheus returned an invalid query response.")
+
         if payload.get("status") != "success":
             raise PrometheusQueryError(
                 "Prometheus returned an unsuccessful query status."
             )
 
-        results = payload.get("data", {}).get("result", [])
+        data = payload.get("data", {})
+        if not isinstance(data, dict):
+            raise PrometheusQueryError("Prometheus returned an invalid p99 result.")
+
+        results = data.get("result", [])
+        if results is None:
+            return None
+
+        if not isinstance(results, list):
+            raise PrometheusQueryError("Prometheus returned an invalid p99 result.")
 
         if not results:
             return None
 
         try:
             raw_value = results[0]["value"][1]
+            if isinstance(raw_value, bool) or not isinstance(
+                raw_value,
+                (int, float, str),
+            ):
+                raise TypeError("p99 latency must be numeric.")
             latency_seconds = float(raw_value)
-        except (KeyError, IndexError, TypeError, ValueError) as exc:
+        except (KeyError, IndexError, OverflowError, TypeError, ValueError) as exc:
             raise PrometheusQueryError(
                 "Prometheus returned an invalid p99 result."
             ) from exc
 
         if not math.isfinite(latency_seconds) or latency_seconds < 0:
             raise PrometheusQueryError(
-                "Prometheus returned a non-finite or negative p99 result."
+                "Prometheus returned an invalid p99 latency value."
             )
 
         return latency_seconds * 1000

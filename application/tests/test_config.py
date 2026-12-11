@@ -111,3 +111,50 @@ def test_observation_windows_reject_non_numeric_environment_values(
 
     with pytest.raises(ValueError):
         Settings()
+
+
+def test_autoscaling_cooldown_has_default_and_environment_override(monkeypatch):
+    assert Settings().autoscaling_cooldown_seconds == 300
+
+    monkeypatch.setenv("AUTOSCALING_COOLDOWN_SECONDS", "45")
+
+    assert Settings().autoscaling_cooldown_seconds == 45
+
+
+@pytest.mark.parametrize("value", [0, -1, True])
+def test_autoscaling_cooldown_must_be_a_positive_integer(value):
+    with pytest.raises(ValueError, match="Autoscaling cooldown"):
+        Settings(autoscaling_cooldown_seconds=value)
+
+
+def test_autoscaling_group_limits_have_defaults_and_environment_overrides(
+    monkeypatch,
+):
+    defaults = Settings()
+    assert defaults.autoscaling_min_shard_groups == 1
+    assert defaults.autoscaling_max_shard_groups == 10
+
+    monkeypatch.setenv("AUTOSCALING_MIN_SHARD_GROUPS", "2")
+    monkeypatch.setenv("AUTOSCALING_MAX_SHARD_GROUPS", "8")
+
+    config = Settings()
+    assert config.autoscaling_min_shard_groups == 2
+    assert config.autoscaling_max_shard_groups == 8
+
+
+@pytest.mark.parametrize("minimum", [0, -1, True])
+def test_autoscaling_minimum_group_count_must_be_at_least_one(minimum):
+    with pytest.raises(ValueError, match="Minimum shard groups"):
+        Settings(autoscaling_min_shard_groups=minimum)
+
+
+@pytest.mark.parametrize(("minimum", "maximum"), [(2, 1), (2, 2.5), (1, True)])
+def test_autoscaling_maximum_group_count_must_not_be_below_minimum(
+    minimum,
+    maximum,
+):
+    with pytest.raises(ValueError, match="Maximum shard groups"):
+        Settings(
+            autoscaling_min_shard_groups=minimum,
+            autoscaling_max_shard_groups=maximum,
+        )

@@ -29,6 +29,15 @@ class Settings:
             os.getenv("AUTOSCALING_SCALE_DOWN_OBSERVATION_SECONDS", "600")
         )
     )
+    autoscaling_cooldown_seconds: int = field(
+        default_factory=lambda: int(os.getenv("AUTOSCALING_COOLDOWN_SECONDS", "300"))
+    )
+    autoscaling_min_shard_groups: int = field(
+        default_factory=lambda: int(os.getenv("AUTOSCALING_MIN_SHARD_GROUPS", "1"))
+    )
+    autoscaling_max_shard_groups: int = field(
+        default_factory=lambda: int(os.getenv("AUTOSCALING_MAX_SHARD_GROUPS", "10"))
+    )
     coordinator_url: str = os.getenv(
         "COORDINATOR_URL",
         "http://coordinator:8000",
@@ -67,6 +76,29 @@ class Settings:
         for name, value in observation_windows.items():
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer.")
+
+        if (
+            isinstance(self.autoscaling_cooldown_seconds, bool)
+            or not isinstance(self.autoscaling_cooldown_seconds, int)
+            or self.autoscaling_cooldown_seconds <= 0
+        ):
+            raise ValueError("Autoscaling cooldown must be a positive integer.")
+
+        if (
+            isinstance(self.autoscaling_min_shard_groups, bool)
+            or not isinstance(self.autoscaling_min_shard_groups, int)
+            or self.autoscaling_min_shard_groups < 1
+        ):
+            raise ValueError("Minimum shard groups must be at least 1.")
+
+        if (
+            isinstance(self.autoscaling_max_shard_groups, bool)
+            or not isinstance(self.autoscaling_max_shard_groups, int)
+            or self.autoscaling_max_shard_groups < self.autoscaling_min_shard_groups
+        ):
+            raise ValueError(
+                "Maximum shard groups must be greater than or equal to minimum."
+            )
 
         if self.scale_down_p99_threshold_ms >= self.scale_up_p99_threshold_ms:
             raise ValueError(

@@ -51,13 +51,13 @@
 - [x] 5.1 Add validated configuration for scale-up and scale-down p99 thresholds.
 - [x] 5.2 Add configurable scale-up and scale-down observation windows.
 - [x] 5.3 Implement Prometheus p99 latency retrieval using the existing monitoring stack.
-- [x] 5.4 Implement scale-up evaluation and invoke the existing provisioning workflow.
-- [ ] 5.5 Implement scale-down evaluation and invoke the existing evacuation workflow.
-- [ ] 5.6 Enforce cooldown after scaling operations.
-- [ ] 5.7 Enforce minimum and maximum active logical shard group limits.
-- [ ] 5.8 Prevent overlapping scaling operations and unsafe concurrent migrations.
-- [ ] 5.9 Handle missing or failed monitoring data without unsafe scaling decisions.
-- [ ] 5.10 Add deterministic unit and integration tests for scaling policies and outcomes.
+- [] 5.4 Implement scale-up evaluation and invoke the existing provisioning workflow.
+- [x] 5.5 Implement scale-down evaluation and invoke the existing evacuation workflow.
+- [x] 5.6 Enforce cooldown after scaling operations.
+- [x] 5.7 Enforce minimum and maximum active logical shard group limits.
+- [x] 5.8 Prevent overlapping scaling operations and unsafe concurrent migrations.
+- [x] 5.9 Handle missing or failed monitoring data without unsafe scaling decisions.
+- [x] 5.10 Add deterministic unit and integration tests for scaling policies and outcomes.
 
 ## 6. Read-Only Operations Agent
 

@@ -79,6 +79,78 @@ def test_get_p99_latency_raises_on_http_error():
         asyncio.run(client.get_p99_latency_ms(300))
 
 
+def test_get_p99_latency_raises_on_invalid_json():
+    async def handler(request):
+        return httpx.Response(200, content=b"{invalid json")
+
+    client = PrometheusMetricsClient(
+        "http://prometheus:9090",
+        transport=httpx.MockTransport(handler),
+    )
+
+    with pytest.raises(PrometheusQueryError):
+        asyncio.run(client.get_p99_latency_ms(300))
+
+
+def test_get_p99_latency_raises_on_invalid_response_shape():
+    async def handler(request):
+        return httpx.Response(
+            200,
+            json={"status": "success", "data": []},
+        )
+
+    client = PrometheusMetricsClient(
+        "http://prometheus:9090",
+        transport=httpx.MockTransport(handler),
+    )
+
+    with pytest.raises(PrometheusQueryError):
+        asyncio.run(client.get_p99_latency_ms(300))
+
+
+@pytest.mark.parametrize("raw_value", ["NaN", "Infinity", "-Infinity", "-0.1"])
+def test_get_p99_latency_raises_on_non_finite_or_negative_value(raw_value):
+    async def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {"result": [{"value": [1234567890, raw_value]}]},
+            },
+        )
+
+    client = PrometheusMetricsClient(
+        "http://prometheus:9090",
+        transport=httpx.MockTransport(handler),
+    )
+
+    with pytest.raises(
+        PrometheusQueryError,
+        match="invalid p99 latency value",
+    ):
+        asyncio.run(client.get_p99_latency_ms(300))
+
+
+@pytest.mark.parametrize("raw_value", [True, None, {}])
+def test_get_p99_latency_raises_on_non_numeric_value(raw_value):
+    async def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {"result": [{"value": [1234567890, raw_value]}]},
+            },
+        )
+
+    client = PrometheusMetricsClient(
+        "http://prometheus:9090",
+        transport=httpx.MockTransport(handler),
+    )
+
+    with pytest.raises(PrometheusQueryError, match="invalid p99 result"):
+        asyncio.run(client.get_p99_latency_ms(300))
+
+
 @pytest.mark.parametrize("window", [0, -1, True])
 def test_get_p99_latency_rejects_invalid_window(window):
     client = PrometheusMetricsClient("http://prometheus:9090")
