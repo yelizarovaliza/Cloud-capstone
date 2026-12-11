@@ -4,6 +4,10 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class Settings:
+    prometheus_url: str = os.getenv(
+        "PROMETHEUS_URL",
+        "http://prometheus:9090",
+    )
     app_name: str = os.getenv("APP_NAME", "Cloud Capstone API")
     shard_registry_db_path: str = os.getenv(
         "SHARD_REGISTRY_DB_PATH",
