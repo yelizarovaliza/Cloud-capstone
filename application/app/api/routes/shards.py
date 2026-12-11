@@ -1,17 +1,27 @@
+import logging
+
 from fastapi import APIRouter, Response, status
 
 from app.api.routes.tables import problem_response
+from app.core.replication import REPLICATION_FACTOR
 from app.observability.metrics import SHARD_REPLICA_COUNT
 from app.schemas.shard import (
     ShardRegistration,
     ShardRegistrationResult,
 )
+from app.services.shard_lifecycle_service import (
+    ShardGroupNotReadyError,
+    activate_shard_group,
+)
 from app.services.shard_registry import (
     DuplicateLeaderError,
     DuplicateReplicaIdError,
     DuplicateShardAddressError,
+    InvalidShardLifecycleTransitionError,
     ReplicaGroupFullError,
     ReplicaRoleConflictError,
+    ShardGroupLifecycle,
+    ShardReplicaSetChangedError,
     shard_registry,
 )
 
@@ -19,6 +29,7 @@ router = APIRouter(
     prefix="/v1/internal/shards",
     tags=["Shard Registry"],
 )
+logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -35,7 +46,7 @@ router = APIRouter(
         409: {"description": "Shard registration conflict"},
     },
 )
-def register_shard(
+async def register_shard(
     payload: ShardRegistration,
     response: Response,
 ):
@@ -65,6 +76,27 @@ def register_shard(
             shard_id=registration.shard_id,
             role=role,
         ).set(replica_count)
+
+    if (
+        shard_registry.get_lifecycle_state(registration.shard_id)
+        == ShardGroupLifecycle.INITIALIZING
+        and len(replicas) == REPLICATION_FACTOR
+        and sum(replica.role == "leader" for replica in replicas) == 1
+        and sum(replica.role == "follower" for replica in replicas)
+        == REPLICATION_FACTOR - 1
+    ):
+        try:
+            await activate_shard_group(registration.shard_id)
+        except (
+            ShardGroupNotReadyError,
+            ShardReplicaSetChangedError,
+            InvalidShardLifecycleTransitionError,
+        ) as exc:
+            logger.warning(
+                "Shard group %s was not activated: %s",
+                registration.shard_id,
+                exc,
+            )
 
     return ShardRegistrationResult(
         shardId=registration.shard_id,

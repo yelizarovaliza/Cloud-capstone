@@ -6,7 +6,7 @@ from app.main import app as coordinator_app
 from app.services.record_service import record_service
 from app.services.routing_record_backend import RoutingRecordBackend
 from app.services.shard_client import ShardHttpClient
-from app.services.shard_registry import ShardGroupLifecycle, shard_registry
+from app.services.shard_registry import shard_registry
 from app.services.shard_router import ShardRouter
 from app.services.table_registry import table_registry
 from app.shard.main import app as shard_app
@@ -117,13 +117,13 @@ def distributed_environment(tmp_path, monkeypatch):
                 )
 
                 assert registration_response.status_code == 201
-                shard_registry.set_lifecycle_state(
+                shard_registry.activate_group(
                     live_shard_id,
-                    ShardGroupLifecycle.ACTIVE,
+                    shard_registry.get_replicas(live_shard_id),
                 )
-                shard_registry.set_lifecycle_state(
+                shard_registry.activate_group(
                     unavailable_shard_id,
-                    ShardGroupLifecycle.ACTIVE,
+                    shard_registry.get_replicas(unavailable_shard_id),
                 )
                 shard_registry.set_target_topology(
                     (live_shard_id, unavailable_shard_id)

@@ -54,7 +54,7 @@ def register_active_group(
             )
         )
 
-    registry.set_lifecycle_state(shard_id, ShardGroupLifecycle.ACTIVE)
+    registry.activate_group(shard_id, registry.get_replicas(shard_id))
 
 
 def test_register_new_leader(registry):
@@ -366,6 +366,9 @@ def test_lifecycle_activation_requires_complete_replica_group(tmp_path):
     )
 
     with pytest.raises(IncompleteShardGroupError):
+        registry.activate_group("shard-1", registry.get_replicas("shard-1"))
+
+    with pytest.raises(InvalidShardLifecycleTransitionError):
         registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.ACTIVE)
 
     assert registry.get_lifecycle_state("shard-1") == (
@@ -399,7 +402,7 @@ def test_membership_and_lifecycle_survive_registry_restart(tmp_path):
     assert registry.get_lifecycle_state("shard-1") == (
         ShardGroupLifecycle.INITIALIZING
     )
-    registry.set_lifecycle_state("shard-1", ShardGroupLifecycle.ACTIVE)
+    registry.activate_group("shard-1", registry.get_replicas("shard-1"))
     registry.set_target_topology(("shard-1",))
     registry.commit_target_topology()
     registry.close()

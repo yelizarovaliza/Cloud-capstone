@@ -80,7 +80,7 @@ def routing_setup():
                 baseUrl=f"http://127.0.0.1:{leader_port + 2}",
             )
         )
-        registry.set_lifecycle_state(shard_id, "ACTIVE")
+        registry.activate_group(shard_id, registry.get_replicas(shard_id))
 
     registry.set_target_topology(("shard-1", "shard-2"))
     registry.commit_target_topology()
@@ -184,7 +184,7 @@ def test_new_registration_updates_ring_membership(
                 baseUrl=f"http://127.0.0.1:{port}",
             )
         )
-    registry.set_lifecycle_state("shard-3", "ACTIVE")
+    registry.activate_group("shard-3", registry.get_replicas("shard-3"))
     registry.set_target_topology(
         (*registry.get_topology("committed"), "shard-3")
     )

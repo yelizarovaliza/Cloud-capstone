@@ -286,9 +286,9 @@ def test_lifecycle_metrics_track_active_and_initializing_groups(client):
     )._value.get() == 1
     assert ACTIVE_SHARD_GROUP_COUNT._value.get() == 0
 
-    shard_registry.set_lifecycle_state(
+    shard_registry.activate_group(
         "shard-lifecycle",
-        ShardGroupLifecycle.ACTIVE,
+        shard_registry.get_replicas("shard-lifecycle"),
     )
     response = client.get("/metrics")
 

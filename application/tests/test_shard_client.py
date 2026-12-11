@@ -8,7 +8,7 @@ from app.schemas.shard import ShardRegistration
 from app.services.record_errors import ShardUnavailableError
 from app.services.routing_record_backend import RoutingRecordBackend
 from app.services.shard_client import ShardHttpClient
-from app.services.shard_registry import ShardGroupLifecycle, ShardRegistry
+from app.services.shard_registry import ShardRegistry
 from app.services.shard_router import ShardRouter
 
 
@@ -88,10 +88,7 @@ def test_unavailable_responsible_shard_has_no_fallback():
     )
 
     for shard_id in ("shard-1", "shard-2"):
-        registry.set_lifecycle_state(
-            shard_id,
-            ShardGroupLifecycle.ACTIVE,
-        )
+        registry.activate_group(shard_id, registry.get_replicas(shard_id))
     registry.set_target_topology(("shard-1", "shard-2"))
     registry.commit_target_topology()
 

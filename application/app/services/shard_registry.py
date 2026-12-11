@@ -38,6 +38,10 @@ class IncompleteShardGroupError(Exception):
     """Raised when an incomplete shard group is activated."""
 
 
+class ShardReplicaSetChangedError(Exception):
+    """Raised when shard membership changes after readiness checks."""
+
+
 class InvalidShardLifecycleTransitionError(Exception):
     """Raised when a shard group lifecycle transition is not allowed."""
 
@@ -374,6 +378,11 @@ class ShardRegistry:
                 f"Unknown shard lifecycle state '{lifecycle_state}'."
             ) from exc
 
+        if target_state == ShardGroupLifecycle.ACTIVE:
+            raise InvalidShardLifecycleTransitionError(
+                "Use activate_group() after replica readiness checks."
+            )
+
         with self._lock, self._write_transaction() as connection:
             group = connection.execute(
                 """
@@ -396,31 +405,6 @@ class ShardRegistry:
                     f"'{current_state.value}' to '{target_state.value}'."
                 )
 
-            if target_state == ShardGroupLifecycle.ACTIVE:
-                replica_roles = connection.execute(
-                    """
-                    SELECT role
-                    FROM shard_replicas
-                    WHERE shard_id = ?
-                    """,
-                    (shard_id,),
-                ).fetchall()
-                leader_count = sum(
-                    replica["role"] == "leader" for replica in replica_roles
-                )
-                follower_count = sum(
-                    replica["role"] == "follower" for replica in replica_roles
-                )
-                if (
-                    len(replica_roles) != REPLICATION_FACTOR
-                    or leader_count != 1
-                    or follower_count != REPLICATION_FACTOR - 1
-                ):
-                    raise IncompleteShardGroupError(
-                        f"Shard group '{shard_id}' requires one Leader and "
-                        f"{REPLICATION_FACTOR - 1} Followers before activation."
-                    )
-
             connection.execute(
                 """
                 UPDATE shard_groups
@@ -430,6 +414,86 @@ class ShardRegistry:
                 (target_state.value, shard_id),
             )
             return target_state
+
+    def activate_group(
+        self,
+        shard_id: str,
+        verified_replicas: list[ShardRegistration],
+    ) -> ShardGroupLifecycle:
+        """Atomically activate an INITIALIZING group matching verified replicas."""
+
+        with self._lock, self._write_transaction() as connection:
+            group = connection.execute(
+                """
+                SELECT lifecycle_state
+                FROM shard_groups
+                WHERE shard_id = ?
+                """,
+                (shard_id,),
+            ).fetchone()
+            if group is None:
+                raise KeyError(f"Shard group '{shard_id}' does not exist.")
+
+            current_state = ShardGroupLifecycle(group["lifecycle_state"])
+            if current_state != ShardGroupLifecycle.INITIALIZING:
+                raise InvalidShardLifecycleTransitionError(
+                    f"Shard group '{shard_id}' must be INITIALIZING before "
+                    f"activation, not '{current_state.value}'."
+                )
+
+            actual_rows = connection.execute(
+                """
+                SELECT shard_id, replica_id, role, base_url
+                FROM shard_replicas
+                WHERE shard_id = ?
+                """,
+                (shard_id,),
+            ).fetchall()
+            actual_replicas = [
+                self._registration_from_row(row) for row in actual_rows
+            ]
+
+            def signature(replica: ShardRegistration) -> tuple[str, str, str, str]:
+                return (
+                    replica.shard_id,
+                    replica.replica_id,
+                    replica.role,
+                    str(replica.base_url).rstrip("/"),
+                )
+
+            verified_signatures = {signature(replica) for replica in verified_replicas}
+            actual_signatures = {signature(replica) for replica in actual_replicas}
+            if (
+                len(verified_signatures) != len(verified_replicas)
+                or verified_signatures != actual_signatures
+            ):
+                raise ShardReplicaSetChangedError(
+                    f"Shard group '{shard_id}' changed after readiness checks."
+                )
+
+            leader_count = sum(replica.role == "leader" for replica in actual_replicas)
+            follower_count = sum(
+                replica.role == "follower" for replica in actual_replicas
+            )
+            if (
+                len(actual_replicas) != REPLICATION_FACTOR
+                or leader_count != 1
+                or follower_count != REPLICATION_FACTOR - 1
+            ):
+                raise IncompleteShardGroupError(
+                    f"Shard group '{shard_id}' requires one Leader and "
+                    f"{REPLICATION_FACTOR - 1} Followers before activation."
+                )
+
+            connection.execute(
+                """
+                UPDATE shard_groups
+                SET lifecycle_state = ?
+                WHERE shard_id = ?
+                """,
+                (ShardGroupLifecycle.ACTIVE.value, shard_id),
+            )
+            return ShardGroupLifecycle.ACTIVE
 
     def get_topology(self, topology: str = "committed") -> tuple[str, ...]:
         if topology not in {"committed", "target"}:
