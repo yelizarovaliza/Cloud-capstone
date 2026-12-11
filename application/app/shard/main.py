@@ -33,6 +33,9 @@ async def lifespan(app: FastAPI):
     base_url = required_env("SHARD_BASE_URL")
     coordinator_url = required_env("COORDINATOR_URL")
 
+    app.state.shard_id = shard_id
+    app.state.replica_id = replica_id
+
     database_path = Path(
         os.getenv(
             "SHARD_DB_PATH",
@@ -95,7 +98,7 @@ app.include_router(replication_router)
 
 
 @app.get("/health", tags=["Health"])
-def health_check() -> dict[str, str | bool]:
+def health_check() -> dict[str, str | bool | None]:
     record_store = getattr(app.state, "record_store", None)
     synchronizer = getattr(app.state, "follower_synchronizer", None)
     role = getattr(app.state, "role", None)
@@ -103,9 +106,9 @@ def health_check() -> dict[str, str | bool]:
     storage_ready = record_store is not None
 
     if role == "follower":
-        replication_ready = synchronizer is not None
+        replication_ready = synchronizer is not None and synchronizer.is_ready
     else:
-        replication_ready = True
+        replication_ready = role == "leader"
 
     ready = storage_ready and replication_ready
 
@@ -114,4 +117,7 @@ def health_check() -> dict[str, str | bool]:
         "ready": ready,
         "storageReady": storage_ready,
         "replicationReady": replication_ready,
+        "shardId": getattr(app.state, "shard_id", None),
+        "replicaId": getattr(app.state, "replica_id", None),
+        "role": role,
     }

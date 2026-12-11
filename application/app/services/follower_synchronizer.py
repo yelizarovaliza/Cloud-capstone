@@ -35,6 +35,9 @@ class FollowerSynchronizer:
         self.record_store = record_store
         self.poll_interval = poll_interval
         self.transport = transport
+        self.is_ready = False
+        self.last_leader_offset: int | None = None
+        self.last_follower_offset: int | None = None
 
         REPLICATION_LAG.labels(
             shard_id=self.shard_id,
@@ -58,6 +61,7 @@ class FollowerSynchronizer:
         registrations_response = await client.get(registrations_url)
 
         if registrations_response.status_code == 404:
+            self.is_ready = False
             return 0
 
         registrations_response.raise_for_status()
@@ -76,6 +80,7 @@ class FollowerSynchronizer:
         )
 
         if leader is None:
+            self.is_ready = False
             return 0
 
         leader_url = str(leader.base_url).rstrip("/")
@@ -126,6 +131,9 @@ class FollowerSynchronizer:
 
         follower_offset = self.record_store.get_last_applied_offset()
         replication_lag = max(0, leader_offset - follower_offset)
+        self.last_leader_offset = leader_offset
+        self.last_follower_offset = follower_offset
+        self.is_ready = follower_offset == leader_offset
 
         REPLICATION_LAG.labels(
             shard_id=self.shard_id,
@@ -146,6 +154,7 @@ class FollowerSynchronizer:
                     await self._synchronize_once(client)
 
                 except httpx.RequestError:
+                    self.is_ready = False
                     logger.warning(
                         "Could not reach the Coordinator or Leader for shard %s; "
                         "will retry.",
@@ -154,6 +163,7 @@ class FollowerSynchronizer:
                     )
 
                 except httpx.HTTPStatusError as exc:
+                    self.is_ready = False
                     status_code = exc.response.status_code
 
                     if status_code < 500 and status_code not in {408, 429}:

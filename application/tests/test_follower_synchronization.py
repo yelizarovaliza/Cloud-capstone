@@ -81,9 +81,13 @@ def test_synchronize_once_applies_events_in_order(tmp_path):
         transport=httpx.MockTransport(handle),
     )
 
+    assert synchronizer.is_ready is False
     applied = asyncio.run(synchronizer.synchronize_once())
 
     assert applied == 2
+    assert synchronizer.is_ready is True
+    assert synchronizer.last_leader_offset == 2
+    assert synchronizer.last_follower_offset == 2
     assert store.get_last_applied_offset() == 2
     assert store.read("Users", "user-1") is None
     assert store.read_versioned("Users", "user-1").version == 2
@@ -147,6 +151,42 @@ def test_synchronizer_resumes_from_persisted_offset(tmp_path):
     assert requested_offsets == [1]
     assert restarted_store.get_last_applied_offset() == 2
     assert restarted_store.read("Users", "user-2").value == {"name": "user-2"}
+
+
+@pytest.mark.parametrize("failure", ["request", "status"])
+def test_synchronizer_becomes_unready_after_temporary_failure(
+    tmp_path,
+    monkeypatch,
+    failure,
+):
+    store = setup_store(tmp_path)
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if failure == "request":
+            raise httpx.ConnectError("Coordinator unavailable", request=request)
+        return httpx.Response(503, request=request)
+
+    synchronizer = FollowerSynchronizer(
+        coordinator_url="http://coordinator:8000",
+        shard_id="shard-1",
+        record_store=store,
+        transport=httpx.MockTransport(handle),
+    )
+    synchronizer.is_ready = True
+
+    async def stop_after_failure(_delay):
+        assert synchronizer.is_ready is False
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(
+        "app.services.follower_synchronizer.asyncio.sleep",
+        stop_after_failure,
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(synchronizer.run_forever())
+
+    assert synchronizer.is_ready is False
 
 
 @pytest.mark.parametrize("failure_status", [408, 429, 503])

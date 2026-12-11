@@ -108,6 +108,8 @@ def test_shard_registers_during_startup(monkeypatch):
     with TestClient(app) as client:
         response = client.get("/health")
         assert response.status_code == 200
+        assert app.state.shard_id == "shard-1"
+        assert app.state.replica_id == "replica-1"
 
     assert calls == [
         (
