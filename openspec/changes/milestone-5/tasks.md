@@ -49,8 +49,6 @@
 - [ ] 4.10 Commit the target topology after successful verification.
 - [ ] 4.11 Handle migration interruption and retry.
 - [ ] 4.12 Implement safe shard group evacuation.
-- [ ] 4.13 Add tests for concurrent writes and deletes during migration.
-- [ ] 4.14 Add migration failure and recovery integration tests.
 
 ## 5. Autoscaling Controller
 
@@ -62,10 +60,6 @@
 - [ ] 5.6 Implement scaling cooldown.
 - [ ] 5.7 Enforce minimum and maximum shard group limits.
 - [ ] 5.8 Prevent overlapping scaling operations.
-- [ ] 5.9 Integrate scale-up with shard provisioning and rebalancing.
-- [ ] 5.10 Integrate scale-down with safe shard evacuation.
-- [ ] 5.11 Expose scaling decisions and operation metrics.
-- [ ] 5.12 Add autoscaling policy and integration tests.
 
 ## 6. Operations Agent
 
@@ -74,12 +68,6 @@
 - [ ] 6.3 Implement active alert retrieval.
 - [ ] 6.4 Implement cluster state analysis.
 - [ ] 6.5 Detect sustained high and low latency.
-- [ ] 6.6 Detect shard imbalance and unavailable replicas.
-- [ ] 6.7 Detect replication lag and incomplete migrations.
-- [ ] 6.8 Generate explainable recommendations.
-- [ ] 6.9 Include supporting metrics and operational risks.
-- [ ] 6.10 Ensure the agent cannot execute operational actions.
-- [ ] 6.11 Add agent recommendation and authorization-boundary tests.
 
 ## 7. Health Checks and Build Version
 
@@ -87,9 +75,6 @@
 - [ ] 7.2 Extend Shard health information.
 - [ ] 7.3 Distinguish process health from logical group readiness.
 - [ ] 7.4 Implement the version endpoint.
-- [ ] 7.5 Expose application version and build identifier.
-- [ ] 7.6 Update OpenAPI.
-- [ ] 7.7 Add health and version tests.
 
 ## 8. Monitoring and Dashboard
 
@@ -97,10 +82,6 @@
 - [ ] 8.2 Add shard lifecycle metrics.
 - [ ] 8.3 Add scaling decision and outcome metrics.
 - [ ] 8.4 Add migration progress and duration metrics.
-- [ ] 8.5 Add migration failure metrics.
-- [ ] 8.6 Extend the Grafana dashboard.
-- [ ] 8.7 Add relevant Prometheus alert rules.
-- [ ] 8.8 Add metric and alert tests.
 
 ## 9. YCSB Benchmark and Evaluation
 
@@ -109,11 +90,6 @@
 - [ ] 9.3 Define the sudden load spike scenario.
 - [ ] 9.4 Define the sustained high load scenario.
 - [ ] 9.5 Record p50, p95, and p99 latency.
-- [ ] 9.6 Record throughput and error rate.
-- [ ] 9.7 Record scaling and provisioning behavior.
-- [ ] 9.8 Record migration duration and final shard distribution.
-- [ ] 9.9 Compare M5 results with M2 baseline.
-- [ ] 9.10 Document benchmark methodology and results.
 
 ## 10. Documentation and Final Verification
 
@@ -125,10 +101,3 @@
 - [ ] 10.6 Document health checks and build version.
 - [ ] 10.7 Document local provisioning and demonstration steps.
 - [ ] 10.8 Update the root README.
-- [ ] 10.9 Update the application README.
-- [ ] 10.10 Record the AI architecture review and responses.
-- [ ] 10.11 Run the complete automated test suite.
-- [ ] 10.12 Run linting and formatting checks.
-- [ ] 10.13 Validate OpenSpec and OpenAPI.
-- [ ] 10.14 Run the complete local Docker demonstration.
-- [ ] 10.15 Review the final implementation against all M5 requirements.
