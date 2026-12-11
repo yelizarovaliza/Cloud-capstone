@@ -76,16 +76,48 @@ async def reconcile_initializing_shard_groups(
     readiness_checker: ShardReadinessChecker = shard_readiness_checker,
 ) -> None:
     """
-    Check every INITIALIZING group that has a registered Leader.
-
-    get_all() returns one Leader per group. Groups without a Leader cannot
-    become ACTIVE, so they are intentionally skipped.
+    Reconcile INITIALIZING groups and bootstrap the first ACTIVE group
+    after Coordinator restart when committed topology is still empty.
     """
 
     for leader in registry.get_all():
         shard_id = leader.shard_id
+        lifecycle_state = registry.get_lifecycle_state(shard_id)
 
-        if registry.get_lifecycle_state(shard_id) != ShardGroupLifecycle.INITIALIZING:
+        if lifecycle_state == ShardGroupLifecycle.ACTIVE:
+            if registry.get_topology("committed"):
+                continue
+
+            replicas = registry.get_replicas(shard_id)
+
+            try:
+                result = await readiness_checker.check_group(shard_id, replicas)
+
+                if not result.ready:
+                    logger.info(
+                        "Active shard group %s cannot bootstrap topology: %s",
+                        shard_id,
+                        result.replica_errors,
+                    )
+                    continue
+
+                created = registry.bootstrap_committed_topology(shard_id)
+
+                if created:
+                    logger.info(
+                        "Restored initial committed topology with shard group %s.",
+                        shard_id,
+                    )
+
+            except Exception:
+                logger.exception(
+                    "Failed to bootstrap committed topology for shard group %s.",
+                    shard_id,
+                )
+
+            continue
+
+        if lifecycle_state != ShardGroupLifecycle.INITIALIZING:
             continue
 
         try:

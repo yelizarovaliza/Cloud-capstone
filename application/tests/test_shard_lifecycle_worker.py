@@ -142,3 +142,43 @@ def test_worker_does_not_activate_group_with_unready_replicas():
             registry.close()
 
     asyncio.run(scenario())
+
+
+def test_worker_bootstraps_topology_for_existing_active_group():
+    async def scenario():
+        registry = create_registry()
+        registry.activate_group("shard-1", registry.get_replicas("shard-1"))
+
+        class ReadyChecker:
+            async def check_group(self, shard_id, replicas):
+                return ReadinessResult(ready=True, replica_errors={})
+
+        worker = asyncio.create_task(
+            run_shard_readiness_worker(
+                registry=registry,
+                readiness_checker=ReadyChecker(),
+                interval_seconds=0.01,
+            )
+        )
+
+        try:
+            deadline = asyncio.get_running_loop().time() + 2.0
+
+            while not registry.get_topology("committed"):
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise AssertionError("Worker did not bootstrap committed topology.")
+                await asyncio.sleep(0.01)
+
+            assert registry.get_topology("committed") == ("shard-1",)
+            assert registry.get_lifecycle_state("shard-1") == (
+                ShardGroupLifecycle.ACTIVE
+            )
+        finally:
+            worker.cancel()
+            try:
+                await worker
+            except asyncio.CancelledError:
+                pass
+            registry.close()
+
+    asyncio.run(scenario())
