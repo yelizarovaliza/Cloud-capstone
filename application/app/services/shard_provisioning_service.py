@@ -9,6 +9,7 @@ from app.services.shard_lifecycle_service import (
 )
 from app.services.shard_provisioner import (
     ProvisioningRequest,
+    ProvisioningResult,
     ReplicaSpec,
     ShardGroupProvisioner,
     ShardProvisioningError,
@@ -47,6 +48,8 @@ class ShardProvisioningService:
     def _create_request(
         coordinator_url: str,
     ) -> ProvisioningRequest:
+        """Generate unique IDs for one Leader and two Followers."""
+
         unique_id = uuid4().hex[:12]
         shard_id = f"shard-{unique_id}"
 
@@ -69,10 +72,41 @@ class ShardProvisioningService:
             ),
         )
 
+    @staticmethod
+    def _validate_provisioning_result(
+        request: ProvisioningRequest,
+        result: ProvisioningResult,
+    ) -> None:
+        """Verify that the provisioner started the requested replicas."""
+
+        if result.shard_id != request.shard_id:
+            raise ShardProvisioningError("Provisioner returned an unexpected shard ID.")
+
+        if len(result.replicas) != REPLICATION_FACTOR:
+            raise ShardProvisioningError(
+                f"Expected {REPLICATION_FACTOR} provisioned replicas, "
+                f"received {len(result.replicas)}."
+            )
+
+        expected = {replica.replica_id: replica.role for replica in request.replicas}
+        actual = {replica.replica_id: replica.role for replica in result.replicas}
+
+        if actual != expected:
+            raise ShardProvisioningError(
+                "Provisioner returned unexpected replica IDs or roles."
+            )
+
+        if any(not replica.base_url.strip() for replica in result.replicas):
+            raise ShardProvisioningError(
+                "Provisioner returned a replica without a base URL."
+            )
+
     async def _wait_for_registration(
         self,
         shard_id: str,
     ) -> None:
+        """Wait until all replicas register with the Coordinator."""
+
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.registration_timeout_seconds
 
@@ -107,7 +141,7 @@ class ShardProvisioningService:
         self,
         coordinator_url: str,
     ) -> str:
-        """Provision, register, verify, and activate a logical shard group."""
+        """Provision, register, verify, and activate a shard group."""
 
         request = self._create_request(coordinator_url)
         shard_id = request.shard_id
@@ -123,19 +157,11 @@ class ShardProvisioningService:
         try:
             result = await self.provisioner.provision_group(request)
 
-            if result.shard_id != shard_id:
-                raise ShardProvisioningError(
-                    "Provisioner returned an unexpected shard ID."
-                )
-
-            if len(result.replicas) != REPLICATION_FACTOR:
-                raise ShardProvisioningError(
-                    f"Expected {REPLICATION_FACTOR} provisioned replicas, "
-                    f"received {len(result.replicas)}."
-                )
+            self._validate_provisioning_result(request, result)
 
             await self._wait_for_registration(shard_id)
 
+            # This is an async lifecycle operation: await it directly.
             state = await activate_shard_group(
                 shard_id,
                 registry=self.registry,

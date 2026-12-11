@@ -27,13 +27,13 @@
 ## 3. Local Shard Group Provisioning
 
 - [x] 3.1 Define a provisioning interface independent of Docker.
-- [ ] 3.2 Implement the local Docker provisioning adapter.
-- [ ] 3.3 Support provisioning one Leader and two Followers.
-- [ ] 3.4 Generate unique shard and replica identifiers.
-- [ ] 3.5 Verify replica registration and health after provisioning.
-- [ ] 3.6 Handle partial provisioning failures.
-- [ ] 3.7 Document local provisioning prerequisites.
-- [ ] 3.8 Add provisioning tests.
+- [x] 3.2 Implement the local Docker provisioning adapter.
+- [x] 3.3 Support provisioning one Leader and two Followers.
+- [x] 3.4 Generate unique shard and replica identifiers.
+- [x] 3.5 Verify replica registration and health after provisioning.
+- [x] 3.6 Handle partial provisioning failures.
+- [x] 3.7 Document local provisioning prerequisites.
+- [x] 3.8 Add provisioning tests.
 
 ## 4. Shard Rebalancing and Data Migration
 
