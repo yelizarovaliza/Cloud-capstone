@@ -1,8 +1,11 @@
+import threading
 from datetime import UTC, datetime
 
-from app.schemas.record_version import RecordVersion
+import pytest
 
 from app.schemas.record_response import ReplicaRecordState
+from app.schemas.record_version import RecordVersion
+from app.services.record_service import RecordService
 from app.services.shard_migration_catch_up import (
     MigrationCatchUpError,
     ShardMigrationCatchUp,
@@ -156,3 +159,96 @@ def test_catch_up_rejects_missing_snapshot_offset(tmp_path):
         assert "snapshot offset" in str(error).lower()
     else:
         raise AssertionError("Expected MigrationCatchUpError.")
+
+
+def test_pause_writes_blocks_create_until_released():
+    write_started = threading.Event()
+    write_finished = threading.Event()
+
+    class FakeBackend:
+        def create(self, table_name, partition_key, value):
+            write_started.set()
+            return True
+
+        def delete(self, table_name, partition_key):
+            return True
+
+    service = RecordService(FakeBackend())
+
+    def write_record():
+        service.create("users", "user-1", {"name": "Test"})
+        write_finished.set()
+
+    with service.pause_writes():
+        thread = threading.Thread(target=write_record)
+        thread.start()
+
+        assert not write_started.wait(timeout=0.1)
+        assert not write_finished.is_set()
+
+    thread.join(timeout=2)
+
+    assert write_finished.is_set()
+
+
+def test_pause_writes_releases_lock_after_exception():
+    class FakeBackend:
+        def create(self, table_name, partition_key, value):
+            return True
+
+        def delete(self, table_name, partition_key):
+            return True
+
+    service = RecordService(FakeBackend())
+
+    with pytest.raises(RuntimeError), service.pause_writes():
+        raise RuntimeError("Migration failed")
+
+    assert service.create("users", "user-1", {"name": "Test"})
+
+
+def test_verify_destination_passes_when_states_match(tmp_path):
+    source_store = create_store(tmp_path, "source")
+    destination_store = create_store(tmp_path, "destination")
+
+    source_store.create(
+        "users",
+        "user-1",
+        {"name": "Test"},
+    )
+
+    source_state = source_store.read_versioned("users", "user-1")
+    destination_store.import_migration_state(source_state)
+
+    service = ShardMigrationCatchUp(ShardMigrationRegistry())
+
+    assert service.verify_destination(
+        source_store,
+        destination_store,
+        {("users", "user-1")},
+    )
+
+
+def test_verify_destination_fails_when_states_differ(tmp_path):
+    source_store = create_store(tmp_path, "source")
+    destination_store = create_store(tmp_path, "destination")
+
+    source_store.create(
+        "users",
+        "user-1",
+        {"name": "Source"},
+    )
+
+    destination_store.create(
+        "users",
+        "user-1",
+        {"name": "Different"},
+    )
+
+    service = ShardMigrationCatchUp(ShardMigrationRegistry())
+
+    assert not service.verify_destination(
+        source_store,
+        destination_store,
+        {("users", "user-1")},
+    )

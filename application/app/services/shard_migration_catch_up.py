@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from app.schemas.record_response import ReplicaRecordState
+from app.services.record_service import RecordService
 from app.services.shard_migration_registry import (
     MigrationStatus,
     ShardMigrationRegistry,
@@ -121,3 +122,81 @@ class ShardMigrationCatchUp:
             last_processed_offset=last_processed_offset,
             records_processed=records_processed,
         )
+
+    def verify_destination(
+        self,
+        source_store: SQLiteRecordStore,
+        destination_store: SQLiteRecordStore,
+        moved_keys: set[tuple[str, str]],
+    ) -> bool:
+        """Verify that every moved key has the same state on the destination."""
+
+        for table_name, partition_key in sorted(moved_keys):
+            source_state = source_store.read_versioned(
+                table_name,
+                partition_key,
+            )
+            destination_state = destination_store.read_versioned(
+                table_name,
+                partition_key,
+            )
+
+            if source_state != destination_state:
+                return False
+
+        return True
+
+    def final_catch_up_and_verify(
+        self,
+        migration_id: str,
+        source_store: SQLiteRecordStore,
+        destination_store: SQLiteRecordStore,
+        moved_keys: set[tuple[str, str]],
+        record_service: RecordService,
+    ) -> MigrationCatchUpResult:
+        """Pause writes, catch up the source log, and verify destination state."""
+
+        with record_service.pause_writes():
+            try:
+                result = self.catch_up(
+                    migration_id,
+                    source_store,
+                    destination_store,
+                    moved_keys,
+                )
+
+                self.migration_registry.transition(
+                    migration_id,
+                    MigrationStatus.VERIFYING,
+                )
+
+                passed = self.verify_destination(
+                    source_store,
+                    destination_store,
+                    moved_keys,
+                )
+
+                self.migration_registry.set_verification_result(
+                    migration_id,
+                    passed,
+                )
+
+                if not passed:
+                    raise MigrationCatchUpError("Destination verification failed.")
+
+                return result
+
+            except Exception as error:
+                job = self.migration_registry.get_job(migration_id)
+
+                if job is not None and job.status in {
+                    MigrationStatus.CATCHING_UP,
+                    MigrationStatus.VERIFYING,
+                }:
+                    self.migration_registry.transition(
+                        migration_id,
+                        MigrationStatus.FAILED,
+                        error_message=str(error),
+                    )
+
+                raise

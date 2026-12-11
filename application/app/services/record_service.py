@@ -1,3 +1,6 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+from threading import RLock
 from typing import Protocol
 
 from app.schemas.record_response import Record
@@ -44,6 +47,13 @@ class RecordService:
 
     def __init__(self, backend: RecordBackend):
         self.backend = backend
+        self._write_lock = RLock()
+
+    @contextmanager
+    def pause_writes(self) -> Iterator[None]:
+        """Block record writes while the final migration phase is running."""
+        with self._write_lock:
+            yield
 
     def create(
         self,
@@ -51,11 +61,12 @@ class RecordService:
         partition_key: str,
         value: dict,
     ) -> Record:
-        return self.backend.create(
-            table_name,
-            partition_key,
-            value,
-        )
+        with self._write_lock:
+            return self.backend.create(
+                table_name,
+                partition_key,
+                value,
+            )
 
     def read(
         self,
@@ -82,10 +93,11 @@ class RecordService:
         table_name: str,
         partition_key: str,
     ) -> bool:
-        return self.backend.delete(
-            table_name,
-            partition_key,
-        )
+        with self._write_lock:
+            return self.backend.delete(
+                table_name,
+                partition_key,
+            )
 
 
 class UnavailableRecordBackend:
