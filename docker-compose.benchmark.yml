@@ -1,0 +1,6 @@
+services:
+  coordinator:
+    environment:
+      RATE_LIMIT_ENABLED: "false"
+      CACHE_ENABLED: ${BENCHMARK_CACHE_ENABLED:-false}
+      CACHE_TTL_SECONDS: "60"

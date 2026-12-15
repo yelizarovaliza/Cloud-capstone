@@ -168,6 +168,7 @@ class Settings:
 
         if (
             isinstance(self.cache_ttl_seconds, bool)
+            or not isinstance(self.cache_ttl_seconds, int)
             or self.cache_ttl_seconds <= 0
         ):
             raise ValueError("Cache TTL must be a positive integer.")

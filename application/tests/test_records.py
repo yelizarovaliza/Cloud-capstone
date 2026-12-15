@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-
+from unittest.mock import Mock
 from app.main import app
 from app.schemas.record_response import Record
 from app.services.record_service import (
@@ -42,6 +42,7 @@ class FakeRecordBackend:
 def client():
     table_registry.clear()
     original_backend = record_service.backend
+    original_cache = record_service.cache
     record_service.backend = FakeRecordBackend()
 
     with TestClient(app) as test_client:
@@ -55,6 +56,7 @@ def client():
         yield test_client
 
     record_service.backend = original_backend
+    record_service.cache = original_cache
     table_registry.clear()
 
 
@@ -194,3 +196,31 @@ def test_unavailable_shard_returns_503(
     assert response.status_code == 503
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["status"] == 503
+
+
+def test_record_routes_use_cache_and_invalidate_after_writes(client):
+    cache = Mock()
+    cache.get.return_value = None
+    record_service.cache = cache
+
+    create_response = client.post(
+        "/v1/tables/Users/records/user-1",
+        json={"value": {"email": "user@example.com"}},
+    )
+
+    assert create_response.status_code == 201
+    cache.invalidate.assert_called_with("Users", "user-1")
+
+    cache.invalidate.reset_mock()
+
+    read_response = client.get("/v1/tables/Users/records/user-1")
+
+    assert read_response.status_code == 200
+    cache.set.assert_called_once()
+
+    delete_response = client.delete(
+        "/v1/tables/Users/records/user-1"
+    )
+
+    assert delete_response.status_code == 204
+    cache.invalidate.assert_called_once_with("Users", "user-1")

@@ -8,7 +8,6 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from redis import Redis as SyncRedis
 from redis.asyncio import Redis
-from redis.exceptions import RedisError
 
 from app.api.routes.health import router as health_router
 from app.api.routes.operations import router as operations_router
@@ -48,17 +47,10 @@ async def lifespan(app: FastAPI):
                 settings.redis_url,
                 decode_responses=True,
             )
-
-            try:
-                cache_redis.ping()
-                record_service.cache = RecordCache(
-                    cache_redis,
-                    ttl_seconds=settings.cache_ttl_seconds,
-                )
-            except RedisError:
-                cache_redis.close()
-                cache_redis = None
-                record_service.cache = None
+            record_service.cache = RecordCache(
+                cache_redis,
+                ttl_seconds=settings.cache_ttl_seconds,
+            )
         else:
             record_service.cache = None
 
