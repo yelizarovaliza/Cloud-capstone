@@ -6,7 +6,9 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from redis import Redis as SyncRedis
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from app.api.routes.health import router as health_router
 from app.api.routes.operations import router as operations_router
@@ -16,6 +18,8 @@ from app.api.routes.tables import router as tables_router
 from app.core.config import settings
 from app.observability.logging import install_request_logging
 from app.observability.metrics import install_metrics
+from app.services.cache_service import RecordCache
+from app.services.record_service import record_service
 from app.services.shard_lifecycle_service import (
     run_shard_readiness_worker,
 )
@@ -23,20 +27,40 @@ from app.services.shard_lifecycle_service import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Manage Redis and background shard readiness reconciliation."""
+    """Manage Redis clients and background shard readiness reconciliation."""
 
-    redis_client = None
+    rate_limit_redis = None
+    cache_redis = None
     readiness_worker = None
 
     try:
         if settings.rate_limit_enabled:
-            redis_client = Redis.from_url(
+            rate_limit_redis = Redis.from_url(
                 settings.redis_url,
                 decode_responses=True,
             )
-            await redis_client.ping()
+            await rate_limit_redis.ping()
 
-        app.state.redis = redis_client
+        app.state.redis = rate_limit_redis
+
+        if settings.cache_enabled:
+            cache_redis = SyncRedis.from_url(
+                settings.redis_url,
+                decode_responses=True,
+            )
+
+            try:
+                cache_redis.ping()
+                record_service.cache = RecordCache(
+                    cache_redis,
+                    ttl_seconds=settings.cache_ttl_seconds,
+                )
+            except RedisError:
+                cache_redis.close()
+                cache_redis = None
+                record_service.cache = None
+        else:
+            record_service.cache = None
 
         readiness_worker = asyncio.create_task(
             run_shard_readiness_worker(),
@@ -53,8 +77,13 @@ async def lifespan(app: FastAPI):
             except asyncio.CancelledError:
                 pass
 
-        if redis_client is not None:
-            await redis_client.aclose()
+        record_service.cache = None
+
+        if cache_redis is not None:
+            cache_redis.close()
+
+        if rate_limit_redis is not None:
+            await rate_limit_redis.aclose()
 
 
 app = FastAPI(

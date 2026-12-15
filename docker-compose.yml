@@ -32,6 +32,8 @@ services:
       RATE_LIMIT_ENABLED: "true"
       RATE_LIMIT_CAPACITY: "20"
       RATE_LIMIT_REFILL_RATE: "5"
+      CACHE_ENABLED: "true"
+      CACHE_TTL_SECONDS: "60"
     volumes:
       - coordinator_data:/data
       - ./logs:/app/logs

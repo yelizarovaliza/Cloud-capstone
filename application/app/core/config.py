@@ -1,3 +1,4 @@
+
 import os
 from dataclasses import dataclass, field
 
@@ -49,6 +50,18 @@ class Settings:
     rate_limit_refill_rate: float = field(
         default_factory=lambda: float(
             os.getenv("RATE_LIMIT_REFILL_RATE", "5")
+        )
+    )
+
+    cache_enabled: bool = field(
+        default_factory=lambda: os.getenv(
+            "CACHE_ENABLED",
+            "true",
+        ).lower() == "true"
+    )
+    cache_ttl_seconds: int = field(
+        default_factory=lambda: int(
+            os.getenv("CACHE_TTL_SECONDS", "60")
         )
     )
 
@@ -152,6 +165,12 @@ class Settings:
 
         if self.rate_limit_refill_rate <= 0:
             raise ValueError("Rate limit refill rate must be positive.")
+
+        if (
+            isinstance(self.cache_ttl_seconds, bool)
+            or self.cache_ttl_seconds <= 0
+        ):
+            raise ValueError("Cache TTL must be a positive integer.")
 
 
 settings = Settings()

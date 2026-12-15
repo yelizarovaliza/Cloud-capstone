@@ -1,9 +1,11 @@
+
 from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import RLock
 from typing import Protocol
 
 from app.schemas.record_response import Record
+from app.services.cache_service import RecordCache
 from app.services.record_errors import (
     RecordAlreadyExistsError,
     ShardUnavailableError,
@@ -45,8 +47,13 @@ class RecordBackend(Protocol):
 class RecordService:
     """Coordinator-facing service for record operations."""
 
-    def __init__(self, backend: RecordBackend):
+    def __init__(
+        self,
+        backend: RecordBackend,
+        cache: RecordCache | None = None,
+    ):
         self.backend = backend
+        self.cache = cache
         self._write_lock = RLock()
 
     @contextmanager
@@ -62,21 +69,39 @@ class RecordService:
         value: dict,
     ) -> Record:
         with self._write_lock:
-            return self.backend.create(
+            record = self.backend.create(
                 table_name,
                 partition_key,
                 value,
             )
+
+            if self.cache is not None:
+                self.cache.invalidate(table_name, partition_key)
+
+            return record
 
     def read(
         self,
         table_name: str,
         partition_key: str,
     ) -> Record | None:
-        return self.backend.read(
+        if self.cache is not None:
+            cached_record = self.cache.get(
+                table_name,
+                partition_key,
+            )
+            if cached_record is not None:
+                return cached_record
+
+        record = self.backend.read(
             table_name,
             partition_key,
         )
+
+        if record is not None and self.cache is not None:
+            self.cache.set(record)
+
+        return record
 
     def exists(
         self,
@@ -94,10 +119,15 @@ class RecordService:
         partition_key: str,
     ) -> bool:
         with self._write_lock:
-            return self.backend.delete(
+            deleted = self.backend.delete(
                 table_name,
                 partition_key,
             )
+
+            if self.cache is not None:
+                self.cache.invalidate(table_name, partition_key)
+
+            return deleted
 
 
 class UnavailableRecordBackend:
