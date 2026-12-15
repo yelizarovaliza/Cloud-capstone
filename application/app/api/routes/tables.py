@@ -1,10 +1,20 @@
-from fastapi import APIRouter, Path, status
+
+from fastapi import APIRouter, Depends, Path, status
 from fastapi.responses import JSONResponse
 
+from app.api.dependencies.rate_limit import enforce_rate_limit
 from app.schemas.table import TABLE_NAME_PATTERN, TableDefinition
 from app.services.table_registry import table_registry
 
-router = APIRouter(prefix="/v1/tables", tags=["Tables"])
+router = APIRouter(
+    prefix="/v1/tables",
+    tags=["Tables"],
+    dependencies=[Depends(enforce_rate_limit)],
+    responses={
+        429: {"description": "API request quota exceeded"},
+        503: {"description": "Rate limiting service unavailable"},
+    },
+)
 
 
 def problem_response(

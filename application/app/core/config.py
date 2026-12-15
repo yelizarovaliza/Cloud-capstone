@@ -28,6 +28,30 @@ class Settings:
         "SHARD_PROVISIONING_TOKEN",
         "",
     )
+
+    redis_url: str = field(
+        default_factory=lambda: os.getenv(
+            "REDIS_URL",
+            "redis://localhost:6379/0",
+        )
+    )
+    rate_limit_enabled: bool = field(
+        default_factory=lambda: os.getenv(
+            "RATE_LIMIT_ENABLED",
+            "true",
+        ).lower() == "true"
+    )
+    rate_limit_capacity: int = field(
+        default_factory=lambda: int(
+            os.getenv("RATE_LIMIT_CAPACITY", "20")
+        )
+    )
+    rate_limit_refill_rate: float = field(
+        default_factory=lambda: float(
+            os.getenv("RATE_LIMIT_REFILL_RATE", "5")
+        )
+    )
+
     scale_up_observation_window_seconds: int = field(
         default_factory=lambda: int(
             os.getenv("AUTOSCALING_SCALE_UP_OBSERVATION_SECONDS", "300")
@@ -39,13 +63,19 @@ class Settings:
         )
     )
     autoscaling_cooldown_seconds: int = field(
-        default_factory=lambda: int(os.getenv("AUTOSCALING_COOLDOWN_SECONDS", "300"))
+        default_factory=lambda: int(
+            os.getenv("AUTOSCALING_COOLDOWN_SECONDS", "300")
+        )
     )
     autoscaling_min_shard_groups: int = field(
-        default_factory=lambda: int(os.getenv("AUTOSCALING_MIN_SHARD_GROUPS", "1"))
+        default_factory=lambda: int(
+            os.getenv("AUTOSCALING_MIN_SHARD_GROUPS", "1")
+        )
     )
     autoscaling_max_shard_groups: int = field(
-        default_factory=lambda: int(os.getenv("AUTOSCALING_MAX_SHARD_GROUPS", "10"))
+        default_factory=lambda: int(
+            os.getenv("AUTOSCALING_MAX_SHARD_GROUPS", "10")
+        )
     )
     coordinator_url: str = os.getenv(
         "COORDINATOR_URL",
@@ -113,6 +143,15 @@ class Settings:
             raise ValueError(
                 "Scale-down p99 threshold must be lower than scale-up threshold."
             )
+
+        if (
+            isinstance(self.rate_limit_capacity, bool)
+            or self.rate_limit_capacity < 1
+        ):
+            raise ValueError("Rate limit capacity must be at least 1.")
+
+        if self.rate_limit_refill_rate <= 0:
+            raise ValueError("Rate limit refill rate must be positive.")
 
 
 settings = Settings()

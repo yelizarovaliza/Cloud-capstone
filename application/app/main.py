@@ -1,3 +1,4 @@
+
 import asyncio
 from contextlib import asynccontextmanager
 
@@ -5,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from redis.asyncio import Redis
 
 from app.api.routes.health import router as health_router
 from app.api.routes.operations import router as operations_router
@@ -21,22 +23,38 @@ from app.services.shard_lifecycle_service import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Manage background shard readiness reconciliation."""
+    """Manage Redis and background shard readiness reconciliation."""
 
-    readiness_worker = asyncio.create_task(
-        run_shard_readiness_worker(),
-        name="shard-readiness-worker",
-    )
+    redis_client = None
+    readiness_worker = None
 
     try:
+        if settings.rate_limit_enabled:
+            redis_client = Redis.from_url(
+                settings.redis_url,
+                decode_responses=True,
+            )
+            await redis_client.ping()
+
+        app.state.redis = redis_client
+
+        readiness_worker = asyncio.create_task(
+            run_shard_readiness_worker(),
+            name="shard-readiness-worker",
+        )
+
         yield
     finally:
-        readiness_worker.cancel()
+        if readiness_worker is not None:
+            readiness_worker.cancel()
 
-        try:
-            await readiness_worker
-        except asyncio.CancelledError:
-            pass
+            try:
+                await readiness_worker
+            except asyncio.CancelledError:
+                pass
+
+        if redis_client is not None:
+            await redis_client.aclose()
 
 
 app = FastAPI(

@@ -1,5 +1,7 @@
-from fastapi import APIRouter, Path, Response, status
 
+from fastapi import APIRouter, Depends, Path, Response, status
+
+from app.api.dependencies.rate_limit import enforce_rate_limit
 from app.api.routes.tables import problem_response
 from app.schemas.record import RecordInput
 from app.schemas.record_response import ExistsResult, Record
@@ -16,7 +18,15 @@ def table_registry_contains(table_name: str) -> bool:
     return table_registry.get(table_name) is not None
 
 
-router = APIRouter(prefix="/v1/tables", tags=["Records"])
+router = APIRouter(
+    prefix="/v1/tables",
+    tags=["Records"],
+    dependencies=[Depends(enforce_rate_limit)],
+    responses={
+        429: {"description": "API request quota exceeded"},
+        503: {"description": "Rate limiting service unavailable"},
+    },
+)
 
 
 @router.post(
