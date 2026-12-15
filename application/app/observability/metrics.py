@@ -1,3 +1,4 @@
+
 import time
 
 from prometheus_client import (
@@ -30,6 +31,31 @@ HTTP_REQUEST_DURATION = Histogram(
     "HTTP request duration in seconds.",
     ["service", "method", "route"],
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
+    registry=REGISTRY,
+)
+
+CACHE_HITS = Counter(
+    "record_cache_hits_total",
+    "Total record cache hits.",
+    registry=REGISTRY,
+)
+
+CACHE_MISSES = Counter(
+    "record_cache_misses_total",
+    "Total record cache misses.",
+    registry=REGISTRY,
+)
+
+CACHE_ERRORS = Counter(
+    "record_cache_errors_total",
+    "Total record cache errors.",
+    registry=REGISTRY,
+)
+
+CACHE_OPERATIONS = Counter(
+    "record_cache_operations_total",
+    "Total record cache operations by operation type.",
+    ["operation"],
     registry=REGISTRY,
 )
 

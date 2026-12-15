@@ -8,6 +8,12 @@ from typing import Any
 from redis import Redis
 from redis.exceptions import RedisError
 
+from app.observability.metrics import (
+    CACHE_ERRORS,
+    CACHE_HITS,
+    CACHE_MISSES,
+    CACHE_OPERATIONS,
+)
 from app.schemas.record_response import Record
 
 
@@ -62,14 +68,17 @@ class RecordCache:
 
             if cached_value is None:
                 self.stats.misses += 1
+                CACHE_MISSES.inc()
                 return None
 
             record = Record.model_validate_json(cached_value)
             self.stats.hits += 1
+            CACHE_HITS.inc()
             return record
 
         except (RedisError, ValueError, TypeError):
             self.stats.errors += 1
+            CACHE_ERRORS.inc()
             return None
 
         finally:
@@ -88,9 +97,11 @@ class RecordCache:
                 ex=self.ttl_seconds,
             )
             self.stats.writes += 1
+            CACHE_OPERATIONS.labels(operation="write").inc()
 
         except RedisError:
             self.stats.errors += 1
+            CACHE_ERRORS.inc()
 
     def invalidate(
         self,
@@ -102,9 +113,11 @@ class RecordCache:
                 self._key(table_name, partition_key)
             )
             self.stats.invalidations += 1
+            CACHE_OPERATIONS.labels(operation="invalidation").inc()
 
         except RedisError:
             self.stats.errors += 1
+            CACHE_ERRORS.inc()
 
     def get_stats(self) -> dict[str, Any]:
         total_reads = self.stats.hits + self.stats.misses
