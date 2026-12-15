@@ -29,6 +29,10 @@ class Settings:
         "SHARD_PROVISIONING_TOKEN",
         "",
     )
+    table_registry_db_path: str = os.getenv(
+        "TABLE_REGISTRY_DB_PATH",
+        "data/table-registry.sqlite3",
+    )
 
     redis_url: str = field(
         default_factory=lambda: os.getenv(

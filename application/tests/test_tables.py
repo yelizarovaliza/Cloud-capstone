@@ -3,7 +3,8 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.table_registry import table_registry
-
+from app.services.table_registry import TableRegistry
+from app.schemas.table import TableDefinition
 
 @pytest.fixture
 def client():
@@ -105,3 +106,18 @@ def test_get_missing_table_returns_404(client: TestClient):
 
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("application/problem+json")
+
+
+def test_table_registry_persists_definitions_after_restart(tmp_path):
+    db_path = tmp_path / "table-registry.sqlite3"
+
+    first_registry = TableRegistry(db_path)
+    table = TableDefinition.model_validate(valid_table())
+
+    assert first_registry.register(table) is True
+
+    restarted_registry = TableRegistry(db_path)
+
+    restored_table = restarted_registry.get("Users")
+
+    assert restored_table == table
