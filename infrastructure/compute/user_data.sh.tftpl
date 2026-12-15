@@ -1,0 +1,53 @@
+#!/bin/bash
+set -Eeuo pipefail
+
+exec > >(tee -a /var/log/cloud-capstone-bootstrap.log) 2>&1
+
+echo "Starting Cloud Capstone deployment"
+
+dnf update -y
+dnf install -y docker git curl openssl
+
+systemctl enable --now docker
+
+# Install a pinned Docker Compose v2 plugin.
+mkdir -p /usr/local/lib/docker/cli-plugins
+
+curl -fsSL \
+  "https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-x86_64" \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+docker compose version
+
+# Prepare application directories.
+mkdir -p /opt/cloud-capstone/logs
+
+# Clone the requested project branch.
+if [ ! -d /opt/cloud-capstone/repository/.git ]; then
+    git clone \
+      --branch "${branch}" \
+      --single-branch \
+      "${repository}" \
+      /opt/cloud-capstone/repository
+fi
+
+cd /opt/cloud-capstone/repository
+
+# Generate secrets locally on the EC2 instance.
+if [ ! -f .env ]; then
+    cat > .env <<EOF
+SHARD_PROVISIONING_TOKEN=$(openssl rand -hex 32)
+GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 24)
+EOF
+    chmod 600 .env
+fi
+
+# Build and start Coordinator, initial replicas and monitoring.
+docker compose config
+docker compose up -d --build
+
+echo "Cloud Capstone deployment started"
+
+docker compose ps

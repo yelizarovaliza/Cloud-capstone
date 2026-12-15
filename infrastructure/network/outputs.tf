@@ -1,6 +1,6 @@
 
 output "vpc_id" {
-  description = "Reused Default VPC ID"
+  description = "Reused AWS Academy project VPC"
   value       = data.aws_vpc.existing.id
 }
 
@@ -10,13 +10,13 @@ output "coordinator_public_subnet_id" {
 }
 
 output "private_subnet_id" {
-  description = "New private subnet for Shards"
-  value       = aws_subnet.private.id
+  description = "Existing private subnet for Shards"
+  value       = data.aws_subnet.shards.id
 }
 
 output "private_route_table_id" {
-  description = "Private route table for Shards"
-  value       = aws_route_table.private.id
+  description = "Existing route table associated with the private Shards subnet"
+  value       = data.aws_route_table.shards.id
 }
 
 output "coordinator_security_group_id" {
