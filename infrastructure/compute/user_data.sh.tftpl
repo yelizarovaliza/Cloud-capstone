@@ -6,7 +6,7 @@ exec > >(tee -a /var/log/cloud-capstone-bootstrap.log) 2>&1
 echo "Starting Cloud Capstone deployment"
 
 dnf update -y
-dnf install -y docker git curl openssl
+dnf install -y docker git openssl
 
 systemctl enable --now docker
 
