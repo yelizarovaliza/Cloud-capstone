@@ -91,6 +91,17 @@ resource "aws_vpc_security_group_ingress_rule" "grafana_from_client" {
   description = "Client access to Grafana"
 }
 
+resource "aws_vpc_security_group_ingress_rule" "ssh_from_client" {
+  security_group_id = aws_security_group.coordinator.id
+
+  cidr_ipv4   = var.coordinator_client_cidr
+  from_port   = 22
+  to_port     = 22
+  ip_protocol = "tcp"
+
+  description = "Temporary SSH access via EC2 Instance Connect"
+}
+
 # Shards can register and communicate with the Coordinator.
 resource "aws_vpc_security_group_ingress_rule" "coordinator_from_shards" {
   security_group_id            = aws_security_group.coordinator.id
